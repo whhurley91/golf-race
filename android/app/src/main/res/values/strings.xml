@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Orchard Run</string>
+    <string name="title_activity_main">Orchard Run</string>
+    <string name="package_name">com.orchardrun.game</string>
+    <string name="custom_url_scheme">com.orchardrun.game</string>
+</resources>
