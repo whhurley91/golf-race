@@ -115,3 +115,8 @@ function frame(now: number) {
 }
 restart();
 requestAnimationFrame(frame);
+
+// Offline play for the Home Screen version only: not in the store apps, a preview frame or development
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.top === window && !('Capacitor' in window) && /^http/.test(location.protocol)) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => { /* plays fine online */ });
+}
