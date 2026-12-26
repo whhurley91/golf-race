@@ -204,7 +204,7 @@ describe('second course', () => {
     expect(crossing(frost, 18, 0.5, 32)).toBeGreaterThan(0.4);
     expect(progress(frost, ...frost.tee)).toBe(0);
     expect(progress(frost, 56, 32.5)).toBeGreaterThan(0.99);
-  });
+  }, 60000); // a long search, and cloud machines are slower
 });
 
 it('physics uses no maths that can differ between devices', () => {

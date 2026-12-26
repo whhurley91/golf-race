@@ -30,7 +30,7 @@ export type Input =
 /** An input before it is stamped with its tick. */
 export type Action = Input extends infer I ? (I extends Input ? Omit<I, 't'> : never) : never;
 export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup'; x: number; y: number; v: number }
-interface Edge { ax: number; ay: number; dx: number; dy: number; len2: number; mat: Material }
+interface Edge { ax: number; ay: number; dx: number; dy: number; len2: number; mat: Material; x0: number; x1: number; y0: number; y1: number }
 
 const quant = (n: number) => Math.round(n * 256) / 256;
 
@@ -59,7 +59,9 @@ export class World {
     this.edges = level.solids.flatMap((s) => s.points.map(([ax, ay], i) => {
       const [bx, by] = s.points[(i + 1) % s.points.length];
       const dx = bx - ax, dy = by - ay;
-      return { ax, ay, dx, dy, len2: dx * dx + dy * dy, mat: s.mats[i] ?? 'rock' };
+      return { ax, ay, dx, dy, len2: dx * dx + dy * dy, mat: s.mats[i] ?? 'rock',
+        // The area within touching distance, so far-away edges can be skipped cheaply
+        x0: (dx < 0 ? bx : ax) - PHYS.r, x1: (dx < 0 ? ax : bx) + PHYS.r, y0: (dy < 0 ? by : ay) - PHYS.r, y1: (dy < 0 ? ay : by) + PHYS.r };
     }));
   }
 
@@ -158,6 +160,7 @@ export class World {
     for (let pass = 0; pass < 4; pass++) {
       let best: Edge | null = null, bx = 0, by = 0, bd = PHYS.r * PHYS.r;
       for (const e of this.edges) {
+        if (this.x < e.x0 || this.x > e.x1 || this.y < e.y0 || this.y > e.y1) continue;
         let u = ((this.x - e.ax) * e.dx + (this.y - e.ay) * e.dy) / e.len2;
         u = u < 0 ? 0 : u > 1 ? 1 : u;
         const px = this.x - (e.ax + e.dx * u), py = this.y - (e.ay + e.dy * u);
