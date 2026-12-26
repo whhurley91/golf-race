@@ -14,7 +14,8 @@ export function solve(allow: (x: number, y: number) => boolean, think = 0, width
       while (run.started && run.world.state !== 'rest' && run.world.state !== 'done') run.step();
       if (run.started) for (let i = 0; i < think * 240; i++) run.step();
       const ang = 0.08 + a * 0.095, v = 9 + p * 5;
-      run.act({ k: 'shot', vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
+      if (run.world.onGreen) { const i = a * 6 + p; if (i > 35) continue; run.act({ k: 'putt', v: (run.world.x < 160 ? 1 : -1) * (1 + i * 0.45) }); }
+      else run.act({ k: 'shot', vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
       let ok = true;
       const w = run.world;
       for (let i = 0; i < 240 * 14 && w.state !== 'rest' && w.state !== 'done'; i++) {

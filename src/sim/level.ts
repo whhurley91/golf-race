@@ -17,21 +17,20 @@ const solid = (...p: [number, number, Material?][]): Solid => ({
 export const orchard: Level = {
   id: 'orchard-1', name: 'Orchard Run',
   tee: [2, 0.5],
-  cup: { x0: 154.8, x1: 157.2, y: 4.4 },
+  cup: { x0: 158.8, x1: 161.2, y: 5.6 },
   bounds: { x0: -6, x1: 174, y0: -12 },
-  water: [{ x0: 66, x1: 91, y: 4.2 }, { x0: 110, x1: 128, y: 4.2 }],
+  water: [{ x0: 70, x1: 79, y: 4.2 }, { x0: 112, x1: 119, y: 4.2 }],
   solids: [
     solid(
       [-6, 80], [-6, 0, 'grass'], [18, 0, 'grass'], [30, 6, 'grass'], [38, 6, 'grass'],
       [42, 3, 'sand'], [52, 3, 'grass'], [56, 6, 'grass'],
-      [66, 6], [67, 0], [90, 0], [91, 6, 'grass'],
+      [70, 6], [71, 0], [78, 0], [79, 6, 'grass'],
       [96.5, 6, 'pad'], [100, 6, 'grass'],
-      [110, 6], [111, 0], [127, 0], [128, 6, 'grass'],
-      [146, 6, 'green'], [154.8, 4.4], [154.8, 2.2], [157.2, 2.2], [157.2, 4.4, 'green'],
-      [168, 8], [174, 8], [174, 80], [190, 80], [190, -12], [-22, -12], [-22, 80],
+      [112, 6], [113, 0], [118, 0], [119, 6, 'grass'],
+      // Nearly flat, so the ball stops on it and has to be putted
+      [141, 6, 'green'], [151, 5.6, 'green'], [158.8, 5.6], [158.8, 3.4], [161.2, 3.4], [161.2, 5.6, 'green'],
+      [167, 5.9, 'grass'], [172, 8, 'grass'], [174, 8], [174, 80], [190, 80], [190, -12], [-22, -12], [-22, 80],
     ),
-    // Island in the first pond
-    solid([76, 5, 'grass'], [82, 5], [80.5, 0], [77.5, 0]),
     // Canopy over the green: stops lobs from the mesa, lets low shots from the tunnel through
     solid([149, 10.5], [149, 18.5], [140, 18.5], [140, 20], [175, 36], [175, 10.5]),
     // The mesa: over the top is safe, the tunnel underneath is the shortcut

@@ -20,3 +20,8 @@ Capacitor. *User picked the web route*, built in the cloud. Android first, iPhon
 - Water returns the ball to its last resting spot after 0.8 s, with no extra shot added.
 - Built for landscape, but still playable upright.
 - Working level name "Orchard Run"; the game has no name yet.
+
+**Changes after the first playtest (user feedback)**
+- Water must be clearable with ordinary shots. Both gaps are narrower and the island is gone; a test guards how forgiving they are.
+- Putting, as in Golf Blitz: a ball resting on the green switches to the putter. Drag sideways only; it rolls along the ground.
+  The green is now nearly flat so balls stop on it. *Builder's calls:* no chipping from the green, and Sticky isn't used up by a putt.

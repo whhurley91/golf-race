@@ -58,14 +58,14 @@ export function loadBest(store: Store | undefined, level: Level): Best | null {
 }
 
 /** The dotted aiming line: the real physics from the ball's position up to its first contact. */
-export function preview(from: World, vx: number, vy: number, ticks = 170): [number, number][] {
-  const w = new World(from.level);
-  w.x = from.x; w.y = from.y;
-  if (!w.apply({ k: 'shot', vx, vy })) return [];
+export function preview(from: World, a: Action, ticks = 170): [number, number][] {
+  const w = from.copy(), putt = a.k === 'putt', { cup } = from.level;
+  if (!w.apply(a)) return [];
   const pts: [number, number][] = [];
   for (let i = 1; i <= ticks; i++) {
     w.step();
-    if (w.state !== 'move' || (w.touching && i > 8)) break;
+    if (w.state !== 'move' || (w.touching && !putt && i > 8)) break;
+    if (putt && w.x > cup.x0 && w.x < cup.x1) break; // don't give away whether it drops
     if (i % 14 === 0) pts.push([w.x, w.y]);
   }
   return pts;

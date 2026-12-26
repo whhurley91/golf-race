@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { orchard, type Level, type Material } from '../src/sim/level';
 import { PHYS, World } from '../src/sim/world';
 import { clock, loadBest, Replay, Run, saveBest } from '../src/game/run';
+import { crossing } from './forgiving';
 import { solve, viaTop, viaTunnel } from './solver';
 
 const flat = (mat: Material = 'grass'): Level => ({
@@ -65,6 +66,41 @@ describe('ball', () => {
   });
 });
 
+describe('putting', () => {
+  // Drops the ball gently on the real green
+  const onGreen = (x: number) => { const w = new World(orchard); w.x = x; w.y = 6.6; w.state = 'move'; settle(w); return w; };
+  it('swaps to the putter on the green, and only there', () => {
+    const w = onGreen(150);
+    expect([w.state, w.onGreen]).toEqual(['rest', true]);
+    expect(shot(w, 10, 10)).toBe(false);
+    expect(new World(orchard).apply({ k: 'putt', v: 8 })).toBe(false);
+  });
+  it('balls stop on the green rather than rolling in by themselves', () => {
+    for (const x of [143, 147, 152, 156, 164]) expect(onGreen(x).state).toBe('rest');
+  });
+  it('rolls along the ground both ways and can be holed from each side', () => {
+    for (const [x, dir] of [[144, 1], [150, 1], [156, 1], [165, -1]]) {
+      let holed = 0;
+      for (let v = 1; v <= 18; v += 0.5) {
+        const w = onGreen(x), y = w.y; let top = 0;
+        expect(w.apply({ k: 'putt', v: v * dir })).toBe(true);
+        for (let i = 0; i < 60; i++) { w.step(); top = Math.max(top, w.y); }
+        expect(top).toBeLessThan(y + 0.6);
+        expect(settle(w)).toBe(true);
+        if (w.state === 'done') holed++;
+      }
+      expect(holed).toBeGreaterThan(5);
+      expect(holed).toBeLessThan(35); // too soft or too hard should still miss
+    }
+  });
+  it('keeps Sticky for later when putting', () => {
+    const w = onGreen(150);
+    w.apply({ k: 'arm', p: 'sticky' }); w.apply({ k: 'putt', v: 6 }); settle(w);
+    expect([w.stock.sticky, w.armed]).toEqual([1, 'sticky']);
+    expect(w.x).toBeGreaterThan(152);
+  });
+});
+
 describe('power-ups', () => {
   it('sticky stops at the first wall, once', () => {
     const l = flat(); l.solids.push({ points: [[8, 0], [8, 30], [9, 30], [9, 0]], mats: {} });
@@ -103,7 +139,11 @@ describe('course', () => {
   it('can be finished by both routes, and the shortcut is quicker', () => {
     console.log('top', top && [clock(top.world.tick), top.world.shots], 'tunnel', tunnel && [clock(tunnel.world.tick), tunnel.world.shots]);
     expect(top).toBeTruthy(); expect(tunnel).toBeTruthy();
-    expect(tunnel!.world.tick).toBeLessThan(top!.world.tick - 240);
+    expect(tunnel!.world.tick).toBeLessThan(top!.world.tick - 120);
+  });
+  it('water can be cleared with ordinary shots, no power-ups', () => {
+    const pond = crossing(orchard, 65, 6.5, 79), tunnel = crossing(orchard, 107, 6.5, 119);
+    expect(pond).toBeGreaterThan(0.4); expect(tunnel).toBeGreaterThan(0.12);
   });
   it('replays a run exactly', () => {
     const r = new Replay(orchard, JSON.parse(JSON.stringify(top!.inputs)));

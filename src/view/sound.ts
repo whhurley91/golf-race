@@ -25,6 +25,7 @@ function noise(len: number, vol: number, freq: number) {
 export function play(e: Fx) {
   const loud = Math.min(1, e.v / 25);
   if (e.k === 'hit') { tone(900, 180, 0.09, 0.3, 'triangle'); noise(0.05, 0.4 * loud + 0.1, 3000); }
+  if (e.k === 'putt') tone(620, 260, 0.07, 0.15 + 0.15 * loud, 'triangle');
   if (e.k === 'bounce') tone(240 + 120 * loud, 90, 0.1, 0.25 * loud + 0.03);
   if (e.k === 'sand') noise(0.18, 0.35, 1100);
   if (e.k === 'pad') tone(180, 760, 0.28, 0.25, 'triangle');

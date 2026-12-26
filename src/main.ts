@@ -42,10 +42,10 @@ canvas.addEventListener('pointerup', (e) => {
   if (drag?.id !== e.pointerId) return;
   const s = shotFrom(e.clientX, e.clientY); drag = null;
   if (!s) return;
-  if (!run.act({ k: 'shot', vx: s.vx, vy: s.vy }) && !finished) note('Wait for the ball to stop');
+  if (!run.act(s.action) && !finished) note('Wait for the ball to stop');
 });
 canvas.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) drag = null; });
-const shotFrom = (x: number, y: number) => drag && dragToShot(x - drag.x0, y - drag.y0, Math.min(FULL, Math.min(innerWidth, innerHeight) * 0.42));
+const shotFrom = (x: number, y: number) => drag && dragToShot(x - drag.x0, y - drag.y0, run.world.onGreen, Math.min(FULL, Math.min(innerWidth, innerHeight) * 0.42));
 
 $('sticky').onclick = () => arm('sticky');
 $('rocket').onclick = () => arm('rocket');
@@ -89,7 +89,8 @@ function hud(now: number) {
   const tip = now < noteUntil ? null
     : w.armed === 'rocket' && w.state === 'move' ? 'Tap to boost!'
     : w.armed === 'rocket' && w.state === 'rest' ? 'Shoot, then tap to boost'
-    : w.armed === 'sticky' && w.state === 'rest' ? 'Next shot sticks where it lands'
+    : w.armed === 'sticky' && w.state === 'rest' && !w.onGreen ? 'Next shot sticks where it lands'
+    : w.onGreen && w.state === 'rest' && !drag ? 'Putter: drag sideways, then let go'
     : !run.started && !drag ? 'Drag back anywhere, then let go' : '';
   if (tip !== null) set('note', tip);
   $('note').hidden = !$('note').textContent;
@@ -106,8 +107,8 @@ function frame(now: number) {
   }
   const s = drag && shotFrom(drag.x, drag.y);
   scene.draw(dt, run.world, ghost?.world ?? null, {
-    aim: s && !finished ? { pts: preview(run.world, s.vx, s.vy), power: s.power, ready: run.world.state === 'rest' } : null,
-    look: s ? Math.max(-1, Math.min(1, s.vx / 14)) : 0,
+    aim: s && !finished ? { pts: preview(run.world, s.action), power: s.power, ready: run.world.state === 'rest' } : null,
+    look: s?.look ?? 0,
   });
   if (ghost) ghost.world.fx.length = 0;
   hud(now);

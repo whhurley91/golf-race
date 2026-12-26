@@ -4,7 +4,7 @@ import type { Level, Material } from './level';
 export const HZ = 240;
 const DT = 1 / HZ;
 export const PHYS = {
-  version: 1, r: 0.5, gravity: 30, maxShot: 34, maxSpeed: 60,
+  version: 2, r: 0.5, gravity: 30, maxShot: 34, maxPutt: 18, maxSpeed: 60,
   splashTicks: 192, restTicks: 24, restSpeed: 0.4,
   padVx: 9, padVy: 34, boostVx: 17, boostVy: 13,
 };
@@ -20,11 +20,13 @@ const SURFACE: Record<Material, { bounce: number; grip: number; roll: number }> 
 export type Power = 'sticky' | 'rocket';
 export type Input =
   | { t: number; k: 'shot'; vx: number; vy: number }
+  /** Rolls along the green. Positive v goes right. */
+  | { t: number; k: 'putt'; v: number }
   | { t: number; k: 'arm'; p: Power }
   | { t: number; k: 'boost' };
 /** An input before it is stamped with its tick. */
 export type Action = Input extends infer I ? (I extends Input ? Omit<I, 't'> : never) : never;
-export interface Fx { k: 'hit' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup'; x: number; y: number; v: number }
+export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup'; x: number; y: number; v: number }
 interface Edge { ax: number; ay: number; dx: number; dy: number; len2: number; mat: Material }
 
 const quant = (n: number) => Math.round(n * 256) / 256;
@@ -37,6 +39,9 @@ export class World {
   stock: Record<Power, number> = { sticky: 1, rocket: 1 };
   touching = false;
   fx: Fx[] = [];
+  /** True when the ball is resting on top of the green, where the putter replaces the normal shot. */
+  onGreen = false;
+  private ground: { mat: Material; nx: number; ny: number } | null = null;
   private sticky = false;
   private still = 0;
   private wait = 0;
@@ -51,6 +56,13 @@ export class World {
       const dx = bx - ax, dy = by - ay;
       return { ax, ay, dx, dy, len2: dx * dx + dy * dy, mat: s.mats[i] ?? 'rock' };
     }));
+  }
+
+  /** A separate world with the ball resting in the same place, for trying shots out. */
+  copy(): World {
+    const w = new World(this.level);
+    w.x = this.x; w.y = this.y; w.onGreen = this.onGreen; w.ground = this.ground;
+    return w;
   }
 
   /** Returns false, changing nothing, when the action isn't allowed right now. */
@@ -68,16 +80,30 @@ export class World {
       this.emit('boost', 1);
       return true;
     }
-    if (this.state !== 'rest' || !Number.isFinite(a.vx) || !Number.isFinite(a.vy)) return false;
+    if (a.k === 'putt') return this.putt(a.v);
+    if (this.state !== 'rest' || this.onGreen || !Number.isFinite(a.vx) || !Number.isFinite(a.vy)) return false;
     let vx = quant(a.vx), vy = quant(a.vy);
     const v = Math.sqrt(vx * vx + vy * vy);
     if (v < 1) return false;
     if (v > PHYS.maxShot) { vx *= PHYS.maxShot / v; vy *= PHYS.maxShot / v; }
-    this.safe = [this.x, this.y];
-    this.vx = vx; this.vy = vy; this.state = 'move'; this.still = 0; this.shots++;
+    this.launch(vx, vy);
     if (this.armed === 'sticky') { this.sticky = true; this.stock.sticky--; this.armed = null; }
     this.emit('hit', v);
     return true;
+  }
+
+  private putt(speed: number): boolean {
+    if (this.state !== 'rest' || !this.onGreen || !this.ground || !Number.isFinite(speed)) return false;
+    let v = quant(speed);
+    if (v < 0.5 && v > -0.5) return false;
+    v = v > PHYS.maxPutt ? PHYS.maxPutt : v < -PHYS.maxPutt ? -PHYS.maxPutt : v;
+    this.launch(this.ground.ny * v, -this.ground.nx * v);
+    this.emit('putt', v < 0 ? -v : v);
+    return true;
+  }
+  private launch(vx: number, vy: number) {
+    this.safe = [this.x, this.y];
+    this.vx = vx; this.vy = vy; this.state = 'move'; this.still = 0; this.shots++;
   }
 
   step(): void {
@@ -107,7 +133,10 @@ export class World {
     if (this.still >= PHYS.restTicks) this.settle();
   }
 
-  private settle() { this.state = 'rest'; this.vx = this.vy = 0; this.sticky = false; }
+  private settle() {
+    this.state = 'rest'; this.vx = this.vy = 0; this.sticky = false;
+    this.onGreen = this.ground?.mat === 'green' && this.ground.ny > 0.7;
+  }
   private emit(k: Fx['k'], v: number) { this.fx.push({ k, x: this.x, y: this.y, v }); }
 
   private collide() {
@@ -127,6 +156,7 @@ export class World {
       this.x += nx * (PHYS.r - d); this.y += ny * (PHYS.r - d);
       const first = !this.touching;
       this.touching = true;
+      this.ground = { mat: best.mat, nx, ny };
       if (this.sticky) { this.emit('stick', 1); this.settle(); return; }
       const vn = this.vx * nx + this.vy * ny;
       if (vn >= 0) continue;

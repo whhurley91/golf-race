@@ -7,8 +7,8 @@ const TURF: Record<Material, [string, string]> = { // [body, lit top edge]
 };
 const EARTH = '#472341';
 const TREES: [number, number, number][] = [ // x, ground y, size
-  [-3, 0, 1.2], [9, 0, 0.9], [13.5, 0, 1.3], [33.5, 6, 1.1], [59, 6, 1.3], [63, 6, 0.8], [93.6, 6, 0.8],
-  [110, 21, 0.9], [123.5, 21, 1.1], [132, 6, 0.0], [170.5, 8, 0.7],
+  [-3, 0, 1.2], [9, 0, 0.9], [13.5, 0, 1.3], [33.5, 6, 1.1], [60, 6, 1.3], [65, 6, 0.8], [88, 6, 1], [93.6, 6, 0.8],
+  [110, 21, 0.9], [123.5, 21, 1.1], [172.6, 8, 0.4],
 ];
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; g: number }
 export interface View { aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
@@ -69,7 +69,7 @@ export class Scene {
   draw(dt: number, w: World, ghost: World | null, v: View) {
     const { g, level } = this; this.t += dt;
     // Camera: at least 27 units each way, wider while aiming hard
-    const wantZoom = v.aim ? 1 + v.aim.power * 0.35 : 1;
+    const wantZoom = w.onGreen && w.state !== 'done' ? 0.8 : v.aim ? 1 + v.aim.power * 0.35 : 1;
     this.zoom += (wantZoom - this.zoom) * Math.min(1, dt * 5);
     const s = Math.min(this.w, this.h * 1.15) / (27 * this.zoom) , hw = this.w / s / 2, hh = this.h / s / 2;
     const ahead = v.aim ? v.look * hw * 0.5 : w.state === 'move' ? w.vx * 0.28 : Math.min(8, hw * 0.35);
@@ -109,6 +109,7 @@ export class Scene {
     this.trail.forEach(([x, y], i) => { g.globalAlpha = (i / 16) * 0.4; g.fillStyle = w.armed === 'rocket' ? '#ffb52e' : '#fff'; g.beginPath(); g.arc(x, y, (i / 16) * PHYS.r * 0.9, 0, 7); g.fill(); });
     g.globalAlpha = 1;
 
+    if (w.onGreen && w.state === 'rest') this.putter(w, v);
     if (v.aim) this.aim(w, v.aim);
     if (w.state !== 'splash' && w.state !== 'done') this.ball(dt, w);
 
@@ -191,6 +192,15 @@ export class Scene {
     this.disc(w.x, w.y, PHYS.r * 1.04, '#fffdf6', EARTH);
     g.save(); g.translate(w.x, w.y); g.rotate(this.spin);
     g.strokeStyle = w.armed === 'sticky' ? '#ffb52e' : '#e2376f'; g.lineWidth = 0.17; g.beginPath(); g.moveTo(-0.38, 0); g.lineTo(0.38, 0); g.stroke();
+    g.restore();
+  }
+  /** Stands behind the ball and swings back with the drag. */
+  private putter(w: World, v: View) {
+    const { g } = this, side = v.aim && v.look < 0 ? -1 : 1, back = v.aim ? v.aim.power * 1.6 : 0;
+    g.save(); g.translate(w.x - side * (PHYS.r + 0.3 + back), w.y - PHYS.r); g.scale(side, 1); g.rotate(-back * 0.12);
+    g.strokeStyle = '#fff6dc'; g.lineWidth = 0.2; g.beginPath(); g.moveTo(-0.2, 0.3); g.lineTo(-1.3, 4.2); g.stroke();
+    g.strokeStyle = '#e2376f'; g.lineWidth = 0.36; g.beginPath(); g.moveTo(-1.05, 3.3); g.lineTo(-1.3, 4.2); g.stroke();
+    g.fillStyle = '#fff6dc'; g.strokeStyle = EARTH; g.lineWidth = 0.12; g.beginPath(); g.roundRect(-0.65, 0.05, 0.75, 0.6, 0.15); g.fill(); g.stroke();
     g.restore();
   }
   private aim(w: World, a: NonNullable<View['aim']>) {
