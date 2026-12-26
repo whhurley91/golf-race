@@ -17,7 +17,7 @@ const solid = (...p: [number, number, Material?][]): Solid => ({
 export const orchard: Level = {
   id: 'orchard-1', name: 'Orchard Run',
   tee: [2, 0.5],
-  cup: { x0: 158.8, x1: 161.2, y: 5.6 },
+  cup: { x0: 159.2, x1: 160.8, y: 5.6 },
   bounds: { x0: -6, x1: 174, y0: -12 },
   water: [{ x0: 70, x1: 79, y: 4.2 }, { x0: 112, x1: 119, y: 4.2 }],
   solids: [
@@ -28,7 +28,7 @@ export const orchard: Level = {
       [96.5, 6, 'pad'], [100, 6, 'grass'],
       [112, 6], [113, 0], [118, 0], [119, 6, 'grass'],
       // Nearly flat, so the ball stops on it and has to be putted
-      [141, 6, 'green'], [151, 5.6, 'green'], [158.8, 5.6], [158.8, 3.4], [161.2, 3.4], [161.2, 5.6, 'green'],
+      [141, 6, 'green'], [151, 5.6, 'green'], [159.2, 5.6], [159.2, 4], [160.8, 4], [160.8, 5.6, 'green'],
       [167, 5.9, 'grass'], [172, 8, 'grass'], [174, 8], [174, 80], [190, 80], [190, -12], [-22, -12], [-22, 80],
     ),
     // Canopy over the green: stops lobs from the mesa, lets low shots from the tunnel through

@@ -8,7 +8,7 @@ const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(pathToFileURL('dist/index.html').href);
-for (const [dx, dy, wait] of [[-110, 130, 3000], [-90, 120, 5600], [-50, 130, 2900], [-130, 60, 3300], [-130, 0, 2200]]) { // the last is a putt
+for (const [dx, dy, wait] of [[-110, 130, 3400], [-135, 130, 5400], [-50, 130, 3300], [-60, 50, 3800], [-135, 0, 2400]]) { // the last is a putt
   await page.mouse.move(420, 190); await page.mouse.down();
   await page.mouse.move(420 + dx, 190 + dy); await page.mouse.up();
   await page.waitForTimeout(wait);

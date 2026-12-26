@@ -20,7 +20,7 @@ export class Scene {
   private paths: Path2D[]; private edges = new Map<Material, Path2D[]>();
   private bits: Bit[] = [];
   private trail: [number, number][] = [];
-  private spin = 0; private shake = 0; private t = 0;
+  private spin = 0; private shake = 0; private pulse = 0; private wasReady = true; private t = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private canvas: HTMLCanvasElement, private level: Level) {
@@ -106,10 +106,17 @@ export class Scene {
     if (ghost && ghost.state !== 'splash') { g.globalAlpha = 0.5; this.disc(ghost.x, ghost.y, PHYS.r, '#7a3f8f', '#fff'); g.globalAlpha = 1; }
 
     if (w.state === 'move') { this.trail.push([w.x, w.y]); if (this.trail.length > 16) this.trail.shift(); } else this.trail.shift();
-    this.trail.forEach(([x, y], i) => { g.globalAlpha = (i / 16) * 0.4; g.fillStyle = w.armed === 'rocket' ? '#ffb52e' : '#fff'; g.beginPath(); g.arc(x, y, (i / 16) * PHYS.r * 0.9, 0, 7); g.fill(); });
+    this.trail.forEach(([x, y], i) => { g.globalAlpha = (i / 16) * 0.4; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, (i / 16) * PHYS.r * 0.9, 0, 7); g.fill(); });
     g.globalAlpha = 1;
 
-    if (w.onGreen && w.state === 'rest') this.putter(w, v);
+    if (w.ready && !this.wasReady && w.shots) this.pulse = 1; // a ring says the ball can be hit again
+    this.wasReady = w.ready;
+    if (this.pulse > 0 && w.state === 'rest') {
+      g.globalAlpha = this.pulse; g.strokeStyle = '#fff'; g.lineWidth = 0.2;
+      g.beginPath(); g.arc(w.x, w.y, PHYS.r + (1 - this.pulse) * 1.6, 0, 7); g.stroke(); g.globalAlpha = 1;
+    }
+    this.pulse = Math.max(0, this.pulse - dt * 2.5);
+    if (w.onGreen && w.ready) this.putter(w, v);
     if (v.aim) this.aim(w, v.aim);
     if (w.state !== 'splash' && w.state !== 'done') this.ball(dt, w);
 
@@ -163,8 +170,8 @@ export class Scene {
   }
   private flag() {
     const { g } = this, { x0, x1, y } = this.level.cup, x = (x0 + x1) / 2, t = this.calm.matches ? 0 : this.t;
-    g.fillStyle = '#2c1429'; g.fillRect(x0 - 0.1, y - 2.4, x1 - x0 + 0.2, 2.4);
-    g.strokeStyle = '#fff6dc'; g.lineWidth = 0.18; g.beginPath(); g.moveTo(x, y - 2.2); g.lineTo(x, y + 5); g.stroke();
+    g.fillStyle = '#2c1429'; g.fillRect(x0 - 0.1, y - 1.8, x1 - x0 + 0.2, 1.8);
+    g.strokeStyle = '#fff6dc'; g.lineWidth = 0.18; g.beginPath(); g.moveTo(x, y - 1.5); g.lineTo(x, y + 5); g.stroke();
     g.fillStyle = '#e2376f'; g.beginPath(); g.moveTo(x, y + 5);
     g.quadraticCurveTo(x + 1.3, y + 5.1 + Math.sin(t * 4) * 0.25, x + 2.7, y + 4.2 + Math.sin(t * 4 + 1) * 0.2);
     g.quadraticCurveTo(x + 1.3, y + 3.9 + Math.sin(t * 4) * 0.25, x, y + 3.4); g.fill();
@@ -186,7 +193,7 @@ export class Scene {
     const { g } = this;
     if (w.state === 'move') this.spin -= (w.vx * dt) / PHYS.r;
     if (w.armed) {
-      g.globalAlpha = 0.45 + Math.sin(this.t * 7) * 0.15; g.fillStyle = w.armed === 'sticky' ? '#ffb52e' : '#ff5a36';
+      g.globalAlpha = 0.45 + Math.sin(this.t * 7) * 0.15; g.fillStyle = '#ffb52e';
       g.beginPath(); g.arc(w.x, w.y, PHYS.r * 1.7, 0, 7); g.fill(); g.globalAlpha = 1;
     }
     this.disc(w.x, w.y, PHYS.r * 1.04, '#fffdf6', EARTH);

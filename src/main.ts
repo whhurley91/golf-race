@@ -2,7 +2,7 @@ import '@fontsource/lilita-one/400.css';
 import './style.css';
 import { clock, loadBest, preview, Replay, Run, saveBest, type Best } from './game/run';
 import { orchard as level } from './sim/level';
-import { HZ, type Power } from './sim/world';
+import { HZ, PHYS, type Power } from './sim/world';
 import { dragToShot, FULL } from './view/aim';
 import { Scene } from './view/scene';
 import { play, sound, unlock } from './view/sound';
@@ -27,13 +27,22 @@ function restart() {
   if (import.meta.env.DEV) Object.assign(window, { golf: run });
 }
 function note(text: string, ms = 1300) { $('note').textContent = text; noteUntil = performance.now() + ms; }
-function arm(p: Power) { unlock(); run.act({ k: 'arm', p }); }
-function boost() { return run.act({ k: 'boost' }); }
+/** Sticky is armed before a shot. Rocket fires straight from its button, and only while the ball is moving,
+ *  so touching the course can never move a ball in flight. */
+function arm(p: Power) {
+  unlock();
+  const w = run.world;
+  if (p === 'sticky') { run.act({ k: 'arm', p }); return; }
+  if (w.cooling('rocket') || finished) return;
+  if (w.state !== 'move') { note('Tap Rocket while the ball is moving'); return; }
+  if (w.armed !== 'rocket') run.act({ k: 'arm', p });
+  run.act({ k: 'boost' });
+}
 
 canvas.addEventListener('pointerdown', (e) => {
   unlock();
   if (drag || finished || e.button > 0) return; // a second finger is ignored
-  if (boost()) return;
+  if (!run.world.ready) { note('Wait for the ball to stop', 900); return; }
   drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
   try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
 });
@@ -41,8 +50,7 @@ canvas.addEventListener('pointermove', (e) => { if (drag?.id === e.pointerId) { 
 canvas.addEventListener('pointerup', (e) => {
   if (drag?.id !== e.pointerId) return;
   const s = shotFrom(e.clientX, e.clientY); drag = null;
-  if (!s) return;
-  if (!run.act(s.action) && !finished) note('Wait for the ball to stop');
+  if (s) run.act(s.action);
 });
 canvas.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) drag = null; });
 const shotFrom = (x: number, y: number) => drag && dragToShot(x - drag.x0, y - drag.y0, run.world.onGreen, Math.min(FULL, Math.min(innerWidth, innerHeight) * 0.42));
@@ -56,7 +64,6 @@ addEventListener('keydown', (e) => {
   if (e.key === 'r') restart();
   if (e.key === '1') arm('sticky');
   if (e.key === '2') arm('rocket');
-  if (e.key === ' ' && document.activeElement?.tagName !== 'BUTTON') boost();
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -84,11 +91,11 @@ function hud(now: number) {
   $('them').hidden = !ghost; if (ghost) $('them').style.left = at(ghost.world.x);
   for (const p of ['sticky', 'rocket'] as const) {
     const b = $<HTMLButtonElement>(p);
-    b.disabled = !w.stock[p]; b.setAttribute('aria-pressed', String(w.armed === p));
+    const left = w.cooling(p);
+    b.disabled = left > 0; b.style.setProperty('--left', String(left / PHYS.cooldown[p]));
+    set(`${p}-s`, left ? String(Math.ceil(left / HZ)) : ''); b.classList.toggle('live', p === 'rocket' && w.state === 'move'); b.setAttribute('aria-pressed', String(w.armed === p));
   }
   const tip = now < noteUntil ? null
-    : w.armed === 'rocket' && w.state === 'move' ? 'Tap to boost!'
-    : w.armed === 'rocket' && w.state === 'rest' ? 'Shoot, then tap to boost'
     : w.armed === 'sticky' && w.state === 'rest' && !w.onGreen ? 'Next shot sticks where it lands'
     : w.onGreen && w.state === 'rest' && !drag ? 'Putter: drag sideways, then let go'
     : !run.started && !drag ? 'Drag back anywhere, then let go' : '';
@@ -107,7 +114,7 @@ function frame(now: number) {
   }
   const s = drag && shotFrom(drag.x, drag.y);
   scene.draw(dt, run.world, ghost?.world ?? null, {
-    aim: s && !finished ? { pts: preview(run.world, s.action), power: s.power, ready: run.world.state === 'rest' } : null,
+    aim: s && !finished ? { pts: preview(run.world, s.action), power: s.power, ready: run.world.ready } : null,
     look: s?.look ?? 0,
   });
   if (ghost) ghost.world.fx.length = 0;

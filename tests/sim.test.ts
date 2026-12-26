@@ -11,7 +11,8 @@ const flat = (mat: Material = 'grass'): Level => ({
   bounds: { x0: -100, x1: 100, y0: -20 },
   solids: [{ points: [[-100, 0], [100, 0], [100, -10], [-100, -10]], mats: { 0: mat } }],
 });
-const settle = (w: World, max = 240 * 20) => { let n = 0; while (w.state !== 'rest' && w.state !== 'done' && n++ < max) w.step(); return n < max; };
+/** Steps until the ball can be hit again. */
+const settle = (w: World, max = 240 * 20) => { let n = 0; while (!w.ready && w.state !== 'done' && n++ < max) w.step(); return n < max; };
 const shot = (w: World, vx: number, vy: number) => w.apply({ k: 'shot', vx, vy });
 
 describe('ball', () => {
@@ -23,6 +24,23 @@ describe('ball', () => {
     expect(settle(w)).toBe(true);
     expect(w.y).toBeCloseTo(0.5, 2);
     expect(w.shots).toBe(1);
+  });
+  it('can never be hit before a complete stop and a short pause, however often you try', () => {
+    let hits = 0;
+    for (let s = 0; s < 40; s++) {
+      const w = new World(orchard); let r = s * 7919 + 1, stopped = 1e9;
+      const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647;
+      for (let i = 0; i < 6000 && w.state !== 'done'; i++) {
+        if (rnd() < 0.002) w.apply({ k: 'arm', p: 'sticky' });
+        const a = 0.2 + rnd() * 2.6, v = 8 + rnd() * 26;
+        if (w.apply(w.onGreen ? { k: 'putt', v: rnd() * 20 - 10 } : { k: 'shot', vx: Math.cos(a) * v, vy: Math.sin(a) * v })) {
+          expect(stopped).toBeGreaterThanOrEqual(PHYS.readyTicks); hits++; stopped = 0;
+        }
+        const { x, y } = w; w.step();
+        stopped = w.x === x && w.y === y && w.state === 'rest' ? stopped + 1 : 0;
+      }
+    }
+    expect(hits).toBeGreaterThan(100);
   });
   it('stops much sooner in sand', () => {
     const g = new World(flat()), s = new World(flat('sand'));
@@ -96,13 +114,13 @@ describe('putting', () => {
   it('keeps Sticky for later when putting', () => {
     const w = onGreen(150);
     w.apply({ k: 'arm', p: 'sticky' }); w.apply({ k: 'putt', v: 6 }); settle(w);
-    expect([w.stock.sticky, w.armed]).toEqual([1, 'sticky']);
+    expect([w.cooling('sticky'), w.armed]).toEqual([0, 'sticky']);
     expect(w.x).toBeGreaterThan(152);
   });
 });
 
 describe('power-ups', () => {
-  it('sticky stops at the first wall, once', () => {
+  it('sticky stops at the first wall, for one shot', () => {
     const l = flat(); l.solids.push({ points: [[8, 0], [8, 30], [9, 30], [9, 0]], mats: {} });
     const w = new World(l);
     expect(w.apply({ k: 'arm', p: 'sticky' })).toBe(true);
@@ -115,7 +133,7 @@ describe('power-ups', () => {
     settle(w);
     expect(w.y).toBeCloseTo(0.5, 2);
   });
-  it('rocket boosts only while moving, and only once', () => {
+  it('rocket boosts only while moving, and once per charge', () => {
     const w = new World(flat());
     w.apply({ k: 'arm', p: 'rocket' });
     expect(w.apply({ k: 'boost' })).toBe(false);
@@ -126,10 +144,22 @@ describe('power-ups', () => {
     expect(w.vx).toBeGreaterThan(before + 10);
     expect(w.apply({ k: 'boost' })).toBe(false);
   });
+  it('recharge over time, and can then be used again', () => {
+    for (const p of ['sticky', 'rocket'] as const) {
+      const w = new World(flat());
+      w.apply({ k: 'arm', p }); shot(w, 6, 12); w.step(); w.apply({ k: 'boost' });
+      const wait = w.cooling(p);
+      expect(wait).toBeGreaterThan(PHYS.cooldown[p] - 3);
+      for (let i = 1; i < wait; i++) w.step();
+      expect(w.apply({ k: 'arm', p })).toBe(false);
+      w.step();
+      expect(w.apply({ k: 'arm', p })).toBe(true);
+    }
+  });
   it('tapping an armed power-up again puts it back', () => {
     const w = new World(flat());
     w.apply({ k: 'arm', p: 'sticky' }); w.apply({ k: 'arm', p: 'sticky' });
-    expect([w.armed, w.stock.sticky]).toEqual([null, 1]);
+    expect([w.armed, w.cooling('sticky')]).toEqual([null, 0]);
   });
 });
 
@@ -139,7 +169,7 @@ describe('course', () => {
   it('can be finished by both routes, and the shortcut is quicker', () => {
     console.log('top', top && [clock(top.world.tick), top.world.shots], 'tunnel', tunnel && [clock(tunnel.world.tick), tunnel.world.shots]);
     expect(top).toBeTruthy(); expect(tunnel).toBeTruthy();
-    expect(tunnel!.world.tick).toBeLessThan(top!.world.tick - 120);
+    expect(tunnel!.world.tick).toBeLessThan(top!.world.tick - 240);
   });
   it('water can be cleared with ordinary shots, no power-ups', () => {
     const pond = crossing(orchard, 65, 6.5, 79), tunnel = crossing(orchard, 107, 6.5, 119);

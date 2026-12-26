@@ -25,7 +25,11 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .power svg { width: 34px; height: 34px; }
 #sticky { --c: #ffc65a; } #rocket { --c: #ff8a68; }
 .power[aria-pressed=true] { outline: 4px solid #fff; outline-offset: 0; }
-.power:disabled { background: #8c6f86; color: #d9c5d3; cursor: default; }
+/* Recharging: colour sweeps back round the button, with the seconds left on top */
+.power { position: relative; }
+.power:disabled { background: conic-gradient(var(--c) calc(1turn - var(--left) * 1turn), #8c6f86 0); cursor: default; }
+.power:disabled svg { opacity: .25; }
+.power b { position: absolute; inset: 0 0 18px; display: grid; place-items: center; font-weight: 400; font-size: 34px; color: #fff; -webkit-text-stroke: 5px var(--plum); paint-order: stroke fill; }
 #note { left: 0; right: 0; margin: auto; width: fit-content; max-width: 90vw; top: calc(84px + env(safe-area-inset-top)); background: var(--cream); border-radius: 999px; padding: 8px 18px; font-size: 18px; text-align: center; }
 #finish { position: fixed; inset: 0; display: grid; place-items: center; background: #47234188; padding: 12px; overflow: auto; }
 #card { background: var(--cream); border-radius: 26px; padding: 20px 28px 24px; width: min(430px, 100%); text-align: center; box-shadow: 0 7px 0 var(--plum); animation: pop .3s ease-out; }
@@ -42,3 +46,6 @@ dl div { display: flex; flex-direction: column; }
 #clock { box-shadow: 0 0 0 2px #fff6dc; }
 #track { background: #fff6dc; box-shadow: 0 0 0 2px var(--plum); }
 #track b { box-shadow: 0 0 0 1px #fff6dc; }
+.power.live:enabled { animation: beat .5s ease-in-out infinite alternate; }
+@keyframes beat { to { box-shadow: 0 4px 0 var(--plum), 0 0 0 6px #fff9; } }
+@media (prefers-reduced-motion: reduce) { .power.live:enabled { animation: none; box-shadow: 0 4px 0 var(--plum), 0 0 0 5px #fff9; } }

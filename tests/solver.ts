@@ -1,39 +1,46 @@
 import { orchard } from '../src/sim/level';
 import { Run } from '../src/game/run';
-import type { Input } from '../src/sim/world';
+import { HZ, World, type Action } from '../src/sim/world';
 
-/** Beam search over shots, without power-ups. `allow` rejects resting spots that are off the wanted route. */
-export function solve(allow: (x: number, y: number) => boolean, think = 0, width = 14) {
-  let beam: Input[][] = [[]];
-  let win: Run | null = null, winDepth = 99;
-  for (let depth = 0; depth < 14; depth++) {
-    const next: { inputs: Input[]; x: number; tick: number }[] = [];
-    for (const base of beam) for (let a = 0; a < 14; a++) for (let p = 0; p < 6; p++) {
-      const run = new Run(orchard);
-      for (const i of base) { while (run.world.tick < i.t) run.step(); run.act(i); }
-      while (run.started && run.world.state !== 'rest' && run.world.state !== 'done') run.step();
-      if (run.started) for (let i = 0; i < think * 240; i++) run.step();
-      const ang = 0.08 + a * 0.095, v = 9 + p * 5;
-      if (run.world.onGreen) { const i = a * 6 + p; if (i > 35) continue; run.act({ k: 'putt', v: (run.world.x < 160 ? 1 : -1) * (1 + i * 0.45) }); }
-      else run.act({ k: 'shot', vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
+/** Finds a quick run without power-ups, pausing `think` seconds before each later shot.
+ *  `allow` rejects anywhere that is off the wanted route. */
+export function solve(allow: (x: number, y: number) => boolean, think = 1.5, width = 12): Run | null {
+  type Node = { w: World; t: number; acts: Action[] };
+  let beam: Node[] = [{ w: new World(orchard), t: 0, acts: [] }], best: Node | null = null;
+  for (let depth = 0; depth < 6; depth++) {
+    const next: Node[] = [];
+    for (const from of beam) for (const a of options(from.w)) {
+      const w = from.w.copy();
+      w.apply(a);
       let ok = true;
-      const w = run.world;
-      for (let i = 0; i < 240 * 14 && w.state !== 'rest' && w.state !== 'done'; i++) {
-        run.step();
-        if (w.state === 'splash' || !allow(w.x, w.y)) { ok = false; break; }
-      }
-      if (!ok) continue;
-      if (w.state === 'done') { if (!win || w.tick < win.world.tick) win = run; }
-      else if (w.state === 'rest') next.push({ inputs: run.inputs, x: w.x, tick: w.tick });
+      while (w.state === 'move' && w.tick < HZ * 10 && ok) { w.step(); ok = allow(w.x, w.y); }
+      if (!ok || (w.state !== 'rest' && w.state !== 'done')) continue;
+      const n = { w, t: from.t + w.tick / HZ, acts: [...from.acts, a] };
+      if (w.state === 'rest') next.push({ ...n, t: n.t + think });
+      else if (!best || n.t < best.t) best = n;
     }
-    if (win && winDepth === 99) winDepth = depth;
-    if (depth > winDepth) return win; // one extra shot can still be quicker
-    next.sort((p, q) => q.x - q.tick / 240 * 2 - (p.x - p.tick / 240 * 2));
-    const seen = new Set<number>();
-    beam = next.filter((n) => { const k = Math.round(n.x); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, width).map((n) => n.inputs);
+    const score = (n: Node) => n.w.x - n.t * 4, seen = new Set<number>();
+    beam = next.sort((p, q) => score(q) - score(p)).filter((n) => {
+      const k = Math.round(n.w.x) + (n.w.y > 10 ? 1000 : 0);
+      return !seen.has(k) && !!seen.add(k);
+    }).slice(0, width);
   }
-  return win;
+  if (!best) return null;
+  const run = new Run(orchard);
+  best.acts.forEach((a, i) => {
+    if (i) for (let n = 0; n < think * HZ; n++) run.step();
+    run.act(a);
+    while (run.world.state === 'move') run.step();
+  });
+  return run;
 }
-export const inMesaSpan = (x: number) => x > 104 && x < 145;
+function options(w: World): Action[] {
+  if (w.onGreen) return Array.from({ length: 60 }, (_, i) => ({ k: 'putt', v: (w.x < orchard.cup.x0 ? 1 : -1) * (1 + i * 0.27) }) as const);
+  return Array.from({ length: 22 * 9 }, (_, i) => {
+    const angle = 0.08 + Math.floor(i / 9) * 0.06, v = 10 + (i % 9) * 3;
+    return { k: 'shot', vx: Math.cos(angle) * v, vy: Math.sin(angle) * v } as const;
+  });
+}
+const inMesaSpan = (x: number) => x > 104 && x < 145;
 export const viaTop = (x: number, y: number) => !(inMesaSpan(x) && y < 9);
 export const viaTunnel = (x: number, y: number) => !(inMesaSpan(x) && y > 9);

@@ -4,9 +4,11 @@ import type { Level, Material } from './level';
 export const HZ = 240;
 const DT = 1 / HZ;
 export const PHYS = {
-  version: 2, r: 0.5, gravity: 30, maxShot: 34, maxPutt: 18, maxSpeed: 60,
-  splashTicks: 192, restTicks: 24, restSpeed: 0.4,
+  version: 4, r: 0.5, gravity: 30, maxShot: 34, maxPutt: 18, maxSpeed: 60,
+  splashTicks: 192, restTicks: 24, restSpeed: 0.4, readyTicks: 72,
   padVx: 9, padVy: 34, boostVx: 17, boostVy: 13,
+  /** Ticks to recharge after use. */
+  cooldown: { sticky: 5 * HZ, rocket: 6 * HZ },
 };
 /** bounce: speed kept off the surface. grip: speed lost along it on impact. roll: slowing while rolling. */
 const SURFACE: Record<Material, { bounce: number; grip: number; roll: number }> = {
@@ -36,11 +38,13 @@ export class World {
   x: number; y: number; vx = 0; vy = 0;
   state: 'rest' | 'move' | 'splash' | 'done' = 'rest';
   armed: Power | null = null;
-  stock: Record<Power, number> = { sticky: 1, rocket: 1 };
+  private usableAt: Record<Power, number> = { sticky: 0, rocket: 0 };
   touching = false;
   fx: Fx[] = [];
   /** True when the ball is resting on top of the green, where the putter replaces the normal shot. */
   onGreen = false;
+  /** After stopping, the ball can't be hit until this tick. */
+  private readyAt = 0;
   private ground: { mat: Material; nx: number; ny: number } | null = null;
   private sticky = false;
   private still = 0;
@@ -58,6 +62,13 @@ export class World {
     }));
   }
 
+  /** The ball has come to a complete stop and the short pause after it is over. */
+  get ready() { return this.state === 'rest' && this.tick >= this.readyAt; }
+
+  /** Ticks until a power-up can be used again; 0 means it's charged. */
+  cooling(p: Power) { const left = this.usableAt[p] - this.tick; return left > 0 ? left : 0; }
+  private spend(p: Power) { this.armed = null; this.usableAt[p] = this.tick + PHYS.cooldown[p]; }
+
   /** A separate world with the ball resting in the same place, for trying shots out. */
   copy(): World {
     const w = new World(this.level);
@@ -68,7 +79,7 @@ export class World {
   /** Returns false, changing nothing, when the action isn't allowed right now. */
   apply(a: Action): boolean {
     if (a.k === 'arm') {
-      if (this.state === 'done' || !this.stock[a.p]) return false;
+      if (this.state === 'done' || this.cooling(a.p) > 0) return false;
       this.armed = this.armed === a.p ? null : a.p;
       return true;
     }
@@ -76,24 +87,24 @@ export class World {
       if (this.state !== 'move' || this.armed !== 'rocket') return false;
       this.vx += this.vx < 0 ? -PHYS.boostVx : PHYS.boostVx;
       this.vy = (this.vy > 0 ? this.vy : 0) + PHYS.boostVy;
-      this.stock.rocket--; this.armed = null; this.still = 0;
+      this.spend('rocket'); this.still = 0;
       this.emit('boost', 1);
       return true;
     }
     if (a.k === 'putt') return this.putt(a.v);
-    if (this.state !== 'rest' || this.onGreen || !Number.isFinite(a.vx) || !Number.isFinite(a.vy)) return false;
+    if (!this.ready || this.onGreen || !Number.isFinite(a.vx) || !Number.isFinite(a.vy)) return false;
     let vx = quant(a.vx), vy = quant(a.vy);
     const v = Math.sqrt(vx * vx + vy * vy);
     if (v < 1) return false;
     if (v > PHYS.maxShot) { vx *= PHYS.maxShot / v; vy *= PHYS.maxShot / v; }
     this.launch(vx, vy);
-    if (this.armed === 'sticky') { this.sticky = true; this.stock.sticky--; this.armed = null; }
+    if (this.armed === 'sticky') { this.sticky = true; this.spend('sticky'); }
     this.emit('hit', v);
     return true;
   }
 
   private putt(speed: number): boolean {
-    if (this.state !== 'rest' || !this.onGreen || !this.ground || !Number.isFinite(speed)) return false;
+    if (!this.ready || !this.onGreen || !this.ground || !Number.isFinite(speed)) return false;
     let v = quant(speed);
     if (v < 0.5 && v > -0.5) return false;
     v = v > PHYS.maxPutt ? PHYS.maxPutt : v < -PHYS.maxPutt ? -PHYS.maxPutt : v;
@@ -111,7 +122,7 @@ export class World {
     this.tick++;
     if (this.state === 'rest') return;
     if (this.state === 'splash') {
-      if (--this.wait <= 0) { [this.x, this.y] = this.safe; this.vx = this.vy = 0; this.state = 'rest'; }
+      if (--this.wait <= 0) { [this.x, this.y] = this.safe; this.vx = this.vy = 0; this.state = 'rest'; this.readyAt = this.tick + PHYS.readyTicks; }
       return;
     }
     this.vy -= PHYS.gravity * DT;
@@ -135,6 +146,7 @@ export class World {
 
   private settle() {
     this.state = 'rest'; this.vx = this.vy = 0; this.sticky = false;
+    this.readyAt = this.tick + PHYS.readyTicks;
     this.onGreen = this.ground?.mat === 'green' && this.ground.ny > 0.7;
   }
   private emit(k: Fx['k'], v: number) { this.fx.push({ k, x: this.x, y: this.y, v }); }

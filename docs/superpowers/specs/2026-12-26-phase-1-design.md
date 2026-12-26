@@ -25,3 +25,13 @@ Capacitor. *User picked the web route*, built in the cloud. Android first, iPhon
 - Water must be clearable with ordinary shots. Both gaps are narrower and the island is gone; a test guards how forgiving they are.
 - Putting, as in Golf Blitz: a ball resting on the green switches to the putter. Drag sideways only; it rolls along the ground.
   The green is now nearly flat so balls stop on it. *Builder's calls:* no chipping from the green, and Sticky isn't used up by a putt.
+- The ball can't be hit until it has fully stopped, plus 0.3 s. Aiming can't start earlier either. This is a physics rule, so bots and other players get it too.
+- Rocket fires from its own button, only while the ball is moving. Touching the course never moves a ball in flight.
+- The hole is small: 1.6 ball widths, was 2.4.
+- Power-ups recharge instead of being used once: Sticky 5 s, Rocket 6 s, counted from use. Both start charged.
+
+**For phases 2 and 3 (user request)**
+- Balls collide. It is a race where you can knock other people aside, so all racers share one physics world.
+- A resting ball that gets knocked is moving again, so its owner has to wait for it to stop.
+- The solo ghost doesn't collide. Online, collisions mean one server decides where every ball is.
+- Upgrades shorten a power-up's recharge time. Needs a way to earn them first, and a saved run must then record the recharge times it used.
