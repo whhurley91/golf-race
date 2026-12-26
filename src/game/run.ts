@@ -56,3 +56,17 @@ export function loadBest(store: Store | undefined, level: Level): Best | null {
     return { ticks: d.ticks, shots: r.world.shots, inputs: d.inputs };
   } catch { return null; }
 }
+
+/** The dotted aiming line: the real physics from the ball's position up to its first contact. */
+export function preview(from: World, vx: number, vy: number, ticks = 170): [number, number][] {
+  const w = new World(from.level);
+  w.x = from.x; w.y = from.y;
+  if (!w.apply({ k: 'shot', vx, vy })) return [];
+  const pts: [number, number][] = [];
+  for (let i = 1; i <= ticks; i++) {
+    w.step();
+    if (w.state !== 'move' || (w.touching && i > 8)) break;
+    if (i % 14 === 0) pts.push([w.x, w.y]);
+  }
+  return pts;
+}

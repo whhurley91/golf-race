@@ -33,6 +33,6 @@ export function solve(allow: (x: number, y: number) => boolean, think = 0, width
   }
   return win;
 }
-export const inMesaSpan = (x: number) => x > 104 && x < 141;
+export const inMesaSpan = (x: number) => x > 104 && x < 145;
 export const viaTop = (x: number, y: number) => !(inMesaSpan(x) && y < 9);
 export const viaTunnel = (x: number, y: number) => !(inMesaSpan(x) && y > 9);

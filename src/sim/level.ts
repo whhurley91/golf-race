@@ -33,9 +33,9 @@ export const orchard: Level = {
     // Island in the first pond
     solid([76, 5, 'grass'], [82, 5], [80.5, 0], [77.5, 0]),
     // Canopy over the green: stops lobs from the mesa, lets low shots from the tunnel through
-    solid([148, 10.5], [149, 13], [175, 13], [175, 10.5]),
+    solid([149, 10.5], [149, 18.5], [140, 18.5], [140, 20], [175, 36], [175, 10.5]),
     // The mesa: over the top is safe, the tunnel underneath is the shortcut
     solid([104, 9], [104, 15, 'grass'], [108, 15], [108, 21, 'grass'], [112, 21, 'grass'],
-      [113, 19.5, 'sand'], [120, 19.5, 'grass'], [121, 21, 'grass'], [126, 21], [126, 27], [129, 27], [130, 14, 'sand'], [139, 14], [139.5, 15.2, 'grass'], [141, 15.2], [141, 9]),
+      [113, 19.5, 'sand'], [120, 19.5, 'grass'], [121, 21, 'grass'], [126, 21], [126, 27], [129, 27], [130, 14, 'sand'], [143, 14], [143.5, 15.2, 'grass'], [145, 15.2], [145, 9]),
   ],
 };

@@ -15,5 +15,8 @@
     "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/lilita-one": "^6.0.0"
   }
 }

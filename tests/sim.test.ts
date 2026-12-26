@@ -103,7 +103,7 @@ describe('course', () => {
   it('can be finished by both routes, and the shortcut is quicker', () => {
     console.log('top', top && [clock(top.world.tick), top.world.shots], 'tunnel', tunnel && [clock(tunnel.world.tick), tunnel.world.shots]);
     expect(top).toBeTruthy(); expect(tunnel).toBeTruthy();
-    expect(tunnel!.world.tick).toBeLessThan(top!.world.tick);
+    expect(tunnel!.world.tick).toBeLessThan(top!.world.tick - 240);
   });
   it('replays a run exactly', () => {
     const r = new Replay(orchard, JSON.parse(JSON.stringify(top!.inputs)));
