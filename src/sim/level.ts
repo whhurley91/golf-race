@@ -9,6 +9,8 @@ export interface Level {
   route: Pt[];
   /** Scenery only: x, ground height, size. */
   trees: [number, number, number][];
+  /** Arrow signposts: x, ground height, direction in degrees (0 right, 90 up). */
+  signs: [number, number, number][];
   cup: { x0: number; x1: number; y: number };
   solids: Solid[]; water: Water[]; bounds: { x0: number; x1: number; y0: number };
 }
@@ -21,6 +23,7 @@ const solid = (...p: [number, number, Material?][]): Solid => ({
 
 export const orchard: Level = {
   id: 'orchard-1', name: 'Orchard Run', look: 'autumn',
+  signs: [[102.4, 6, 0]],
   route: [[2, 0.5], [160, 5.6]],
   trees: [
     [-3, 0, 1.2], [9, 0, 0.9], [13.5, 0, 1.3], [33.5, 6, 1.1], [60, 6, 1.3], [65, 6, 0.8], [88, 6, 1], [93.6, 6, 0.8],
@@ -29,12 +32,12 @@ export const orchard: Level = {
   tee: [2, 0.5],
   cup: { x0: 159.2, x1: 160.8, y: 5.6 },
   bounds: { x0: -6, x1: 174, y0: -12 },
-  water: [{ x0: 70, x1: 79, y: 4.2 }, { x0: 112, x1: 119, y: 4.2 }],
+  water: [{ x0: 76, x1: 85, y: 4.2 }, { x0: 112, x1: 119, y: 4.2 }],
   solids: [
     solid(
       [-6, 80], [-6, 0, 'grass'], [18, 0, 'grass'], [30, 6, 'grass'], [38, 6, 'grass'],
       [42, 3, 'sand'], [52, 3, 'grass'], [56, 6, 'grass'],
-      [70, 6], [71, 0], [78, 0], [79, 6, 'grass'],
+      [76, 6], [77, 0], [84, 0], [85, 6, 'grass'],
       [96.5, 6, 'pad'], [100, 6, 'grass'],
       [112, 6], [113, 0], [118, 0], [119, 6, 'grass'],
       // Nearly flat, so the ball stops on it and has to be putted
@@ -53,6 +56,7 @@ export const orchard: Level = {
  *  Falling off costs height. With Rocket you can go straight up the right-hand side. */
 export const frost: Level = {
   id: 'frost-1', name: 'Frost Climb', look: 'frost',
+  signs: [[49, 0, 40], [76, 12, 135], [44, 21, 180], [12, 21, 180], [-4.8, 21, 60], [17, 33, 0]],
   tee: [2, 0.5],
   route: [[2, 0.5], [62, 0.5], [74, 12.5], [56, 21.5], [0, 21.5], [12, 33.5], [56, 33]],
   trees: [[-3.5, 0, 1], [11, 0, 1.2], [15, 0, 0.8], [36, 0, 1], [64, 5, 0.8], [80, 12, 1.3], [83.5, 12, 0.9], [54, 21, 0.8], [15, 21, 0.9], [13, 33, 1], [27, 36, 1.1]],
@@ -68,7 +72,7 @@ export const frost: Level = {
     ),
     // Middle deck, crossed right to left
     solid([10, 18], [10, 21, 'grass'], [18, 21, 'grass'], [20, 19.5, 'sand'], [27, 19.5, 'grass'], [29, 21, 'grass'],
-      [32, 21, 'ice'], [48, 21, 'grass'], [58, 21], [56, 17.5]),
+      [32, 21, 'ice'], [48, 21, 'grass'], [63, 21], [61, 17.5]),
     // Top deck, with the green
     solid([10, 29.5], [9, 33, 'grass'], [20, 33, 'grass'], [24, 36, 'grass'], [30, 36, 'grass'], [34, 33, 'grass'],
       [40, 33, 'green'], [55.2, 33], [55.2, 31.4], [56.8, 31.4], [56.8, 33, 'green'], [61, 33, 'grass'], [62, 34.5, 'grass'], [64, 34.5], [63, 29.5]),

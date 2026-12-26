@@ -104,6 +104,7 @@ export class Scene {
     g.lineJoin = g.lineCap = 'round';
 
     for (const [x, y, z] of level.trees) if (z && Math.abs(x - this.cx) < hw + 5) this.tree(x, y, z);
+    for (const [x, y, a] of level.signs) this.sign(x, y, a);
     this.flag();
     for (const q of level.water) this.water(q);
     level.solids.forEach((_, i) => {
@@ -173,6 +174,14 @@ export class Scene {
     const blob = (dx: number, dy: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x + dx * z + sway * 2, y + dy * z, r * z, 0, 7); g.fill(); };
     blob(-1, 3.4, 1.4, '#c9452f'); blob(1.1, 3.5, 1.5, '#c9452f'); blob(0, 4.6, 1.8, '#e0603a'); blob(-0.4, 5, 1, '#f28a4b');
     for (const [a, b] of [[-1.2, 3.3], [0.6, 4.1], [1.5, 3.2], [-0.4, 5.2]]) blob(a, b, 0.24, '#ffd45e');
+  }
+  private sign(x: number, y: number, deg: number) {
+    const { g } = this;
+    g.strokeStyle = '#7a4a3a'; g.lineWidth = 0.35; g.beginPath(); g.moveTo(x, y - 0.3); g.lineTo(x, y + 2.4); g.stroke();
+    this.disc(x, y + 3, 1.15, '#fff6dc', this.look.earth);
+    g.save(); g.translate(x, y + 3); g.rotate((deg * Math.PI) / 180);
+    g.strokeStyle = '#e2376f'; g.lineWidth = 0.34; g.beginPath(); g.moveTo(-0.6, 0); g.lineTo(0.6, 0); g.moveTo(0.1, 0.5); g.lineTo(0.6, 0); g.lineTo(0.1, -0.5); g.stroke();
+    g.restore();
   }
   private pine(x: number, y: number, z: number, sway: number) {
     const { g } = this;

@@ -39,3 +39,7 @@ Capacitor. *User picked the web route*, built in the cloud. Android first, iPhon
 **Second course (user request, for testing)**
 - Frost Climb: a zigzag climb with slippery ice. Right along the ground, back left over the middle deck, up from the pad, putt on top.
 - Pick a course before the first shot or from the finish screen. Each course keeps its own best time and ghost.
+
+**Tuning pass**
+- `tests/human.ts` is a pretend player that aims about 4 degrees and 6% power off. Use it to compare layouts before changing a course.
+- Orchard Run: pond moved 6 units further from the sand. Frost Climb: middle deck extended 5 units right. Arrow signs show the way.

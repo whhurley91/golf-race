@@ -4,10 +4,11 @@ import { frost, levels, orchard, progress, type Level, type Material } from '../
 import { PHYS, World } from '../src/sim/world';
 import { clock, loadBest, Replay, Run, saveBest } from '../src/game/run';
 import { crossing } from './forgiving';
+import { play } from './human';
 import { solve, viaTop, viaTunnel } from './solver';
 
 const flat = (mat: Material = 'grass'): Level => ({
-  id: 't', name: 't', look: 'autumn', route: [[0, 0], [9, 0]], trees: [], tee: [0, 0.5], cup: { x0: 900, x1: 901, y: 0 }, water: [],
+  id: 't', name: 't', look: 'autumn', route: [[0, 0], [9, 0]], trees: [], signs: [], tee: [0, 0.5], cup: { x0: 900, x1: 901, y: 0 }, water: [],
   bounds: { x0: -100, x1: 100, y0: -20 },
   solids: [{ points: [[-100, 0], [100, 0], [100, -10], [-100, -10]], mats: { 0: mat } }],
 });
@@ -173,7 +174,7 @@ describe('course', () => {
     expect(tunnel!.world.tick).toBeLessThan(top!.world.tick - 240);
   });
   it('water can be cleared with ordinary shots, no power-ups', () => {
-    const pond = crossing(orchard, 65, 6.5, 79), tunnel = crossing(orchard, 107, 6.5, 119);
+    const pond = crossing(orchard, 71, 6.5, 85), tunnel = crossing(orchard, 107, 6.5, 119);
     expect(pond).toBeGreaterThan(0.4); expect(tunnel).toBeGreaterThan(0.12);
   });
   it('replays a run exactly', () => {
@@ -206,6 +207,15 @@ describe('second course', () => {
     expect(progress(frost, 56, 32.5)).toBeGreaterThan(0.99);
   }, 60000); // a long search, and cloud machines are slower
 });
+
+it('a sloppy player still finishes both courses in a reasonable time', () => {
+  for (const level of levels) {
+    const runs = Array.from({ length: 9 }, (_, i) => play(level, i + 1));
+    expect(runs.every((r) => r.done)).toBe(true);
+    const mid = runs.map((r) => r.time).sort((a, b) => a - b)[4];
+    expect(mid).toBeGreaterThan(20); expect(mid).toBeLessThan(45);
+  }
+}, 60000);
 
 it('physics uses no maths that can differ between devices', () => {
   const used = [...readFileSync('src/sim/world.ts', 'utf8').matchAll(/Math\.(\w+)\(/g)].map((m) => m[1]);
