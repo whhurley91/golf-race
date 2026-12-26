@@ -35,3 +35,7 @@ Capacitor. *User picked the web route*, built in the cloud. Android first, iPhon
 - A resting ball that gets knocked is moving again, so its owner has to wait for it to stop.
 - The solo ghost doesn't collide. Online, collisions mean one server decides where every ball is.
 - Upgrades shorten a power-up's recharge time. Needs a way to earn them first, and a saved run must then record the recharge times it used.
+
+**Second course (user request, for testing)**
+- Frost Climb: a zigzag climb with slippery ice. Right along the ground, back left over the middle deck, up from the pad, putt on top.
+- Pick a course before the first shot or from the finish screen. Each course keeps its own best time and ghost.

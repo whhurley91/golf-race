@@ -1,7 +1,7 @@
 import '@fontsource/lilita-one/400.css';
 import './style.css';
 import { clock, loadBest, preview, Replay, Run, saveBest, type Best } from './game/run';
-import { orchard as level } from './sim/level';
+import { levels, progress } from './sim/level';
 import { HZ, PHYS, type Power } from './sim/world';
 import { dragToShot, FULL } from './view/aim';
 import { Scene } from './view/scene';
@@ -10,6 +10,7 @@ import { play, sound, unlock } from './view/sound';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = (() => { try { return localStorage; } catch { return undefined; } })();
 const canvas = $<HTMLCanvasElement>('stage');
+let level = (() => { try { return levels.find((l) => l.id === store?.getItem('golf-race:course')); } catch { return undefined; } })() ?? levels[0];
 const scene = new Scene(canvas, level);
 
 let best: Best | null = loadBest(store, level);
@@ -18,11 +19,19 @@ let ghost: Replay | null = null;
 let drag: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
 let finished = false, acc = 0, last = performance.now(), noteUntil = 0;
 
+function choose(id: string) {
+  level = levels.find((l) => l.id === id) ?? levels[0];
+  try { store?.setItem('golf-race:course', level.id); } catch { /* not remembered */ }
+  best = loadBest(store, level);
+  scene.setLevel(level);
+  restart();
+}
 function restart() {
   run = new Run(level);
   ghost = best && new Replay(level, best.inputs);
   drag = null; finished = false; acc = 0; noteUntil = 0;
   $('finish').hidden = true;
+  for (const b of $('courses').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.id === level.id));
   scene.reset(run.world);
   if (import.meta.env.DEV) Object.assign(window, { golf: run });
 }
@@ -59,6 +68,12 @@ $('sticky').onclick = () => arm('sticky');
 $('rocket').onclick = () => arm('rocket');
 $('again').onclick = $('restart').onclick = () => { unlock(); restart(); };
 $('sound').onclick = () => { sound.on = !sound.on; unlock(); $('sound').setAttribute('aria-pressed', String(sound.on)); };
+for (const l of levels) {
+  const b = document.createElement('button');
+  b.textContent = l.name; b.dataset.id = l.id; b.onclick = () => { unlock(); choose(l.id); };
+  $('courses').append(b);
+}
+$('next').onclick = () => { unlock(); choose(levels[(levels.indexOf(level) + 1) % levels.length].id); };
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.key === 'r') restart();
@@ -73,6 +88,7 @@ function finish() {
   const isBest = !old || tick < old.ticks;
   if (isBest) { best = { ticks: tick, shots, inputs: run.inputs }; saveBest(store, level, best); }
   $('f-title').textContent = !old ? 'In the hole!' : isBest ? 'New best!' : 'In the hole!';
+  $('next').textContent = `Play ${levels[(levels.indexOf(level) + 1) % levels.length].name}`;
   $('f-time').textContent = clock(tick);
   $('f-shots').textContent = String(shots);
   $('f-best').textContent = clock(best!.ticks);
@@ -86,9 +102,10 @@ const set = (id: string, text: string) => { const n = $(id); if (n.textContent !
 function hud(now: number) {
   const w = run.world;
   set('time', clock(w.tick)); set('shots', `${w.shots} ${w.shots === 1 ? 'shot' : 'shots'}`);
-  const at = (x: number) => `${Math.max(0, Math.min(1, (x - level.tee[0]) / (level.cup.x0 - level.tee[0]))) * 100}%`;
-  $('me').style.left = at(w.x);
-  $('them').hidden = !ghost; if (ghost) $('them').style.left = at(ghost.world.x);
+  const at = (b: { x: number; y: number }) => `${progress(level, b.x, b.y) * 100}%`;
+  $('me').style.left = at(w);
+  $('courses').hidden = run.started;
+  $('them').hidden = !ghost; if (ghost) $('them').style.left = at(ghost.world);
   for (const p of ['sticky', 'rocket'] as const) {
     const b = $<HTMLButtonElement>(p);
     const left = w.cooling(p);

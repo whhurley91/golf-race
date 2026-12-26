@@ -49,3 +49,9 @@ dl div { display: flex; flex-direction: column; }
 .power.live:enabled { animation: beat .5s ease-in-out infinite alternate; }
 @keyframes beat { to { box-shadow: 0 4px 0 var(--plum), 0 0 0 6px #fff9; } }
 @media (prefers-reduced-motion: reduce) { .power.live:enabled { animation: none; box-shadow: 0 4px 0 var(--plum), 0 0 0 5px #fff9; } }
+#courses { left: calc(16px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 10px; max-width: calc(100vw - 220px); }
+#courses button { background: var(--plum); color: var(--cream); border-radius: 14px; padding: 0 16px; min-height: 46px; font-size: 17px; box-shadow: 0 0 0 2px var(--cream); }
+#courses button[aria-pressed=true] { background: var(--cream); color: var(--plum); box-shadow: 0 3px 0 var(--plum); }
+#go { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+#next { background: var(--plum); color: var(--cream); font-size: 18px; border-radius: 18px; padding: 11px 20px; box-shadow: 0 4px 0 #2c1429; }
+@media (max-width: 480px) { #courses { flex-direction: column; } }

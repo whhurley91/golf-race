@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { orchard, type Level, type Material } from '../src/sim/level';
+import { frost, levels, orchard, progress, type Level, type Material } from '../src/sim/level';
 import { PHYS, World } from '../src/sim/world';
 import { clock, loadBest, Replay, Run, saveBest } from '../src/game/run';
 import { crossing } from './forgiving';
 import { solve, viaTop, viaTunnel } from './solver';
 
 const flat = (mat: Material = 'grass'): Level => ({
-  id: 't', name: 't', tee: [0, 0.5], cup: { x0: 900, x1: 901, y: 0 }, water: [],
+  id: 't', name: 't', look: 'autumn', route: [[0, 0], [9, 0]], trees: [], tee: [0, 0.5], cup: { x0: 900, x1: 901, y: 0 }, water: [],
   bounds: { x0: -100, x1: 100, y0: -20 },
   solids: [{ points: [[-100, 0], [100, 0], [100, -10], [-100, -10]], mats: { 0: mat } }],
 });
@@ -67,18 +67,19 @@ describe('ball', () => {
     expect(settle(w)).toBe(true);
     expect([w.x, w.y, w.shots]).toEqual([0, 0.5, 1]);
   });
-  it('never passes through the course at any angle', () => {
+  it('never passes through any course, at any angle', () => {
+    for (const level of levels)
     for (let i = 0; i < 120; i++) {
-      const w = new World(orchard), a = (i / 120) * Math.PI;
+      const w = new World(level), a = (i / 120) * Math.PI;
       for (let n = 0; n < 6 && w.state !== 'done'; n++) {
         w.apply({ k: 'arm', p: 'rocket' });
         shot(w, Math.cos(a + n) * 34, Math.sin(a + n) * 34);
         for (let j = 0; j < 40; j++) w.step();
         w.apply({ k: 'boost' });
         expect(settle(w)).toBe(true);
-        expect(w.y).toBeGreaterThan(0);
-        expect(w.x).toBeGreaterThan(-6);
-        expect(w.x).toBeLessThan(174);
+        expect(w.y).toBeGreaterThan(-6);
+        expect(w.x).toBeGreaterThan(level.bounds.x0);
+        expect(w.x).toBeLessThan(level.bounds.x1);
       }
     }
   });
@@ -165,7 +166,7 @@ describe('power-ups', () => {
 
 describe('course', () => {
   const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }; };
-  const top = solve(viaTop, 1.5), tunnel = solve(viaTunnel, 1.5);
+  const top = solve(orchard, viaTop), tunnel = solve(orchard, viaTunnel);
   it('can be finished by both routes, and the shortcut is quicker', () => {
     console.log('top', top && [clock(top.world.tick), top.world.shots], 'tunnel', tunnel && [clock(tunnel.world.tick), tunnel.world.shots]);
     expect(top).toBeTruthy(); expect(tunnel).toBeTruthy();
@@ -192,6 +193,17 @@ describe('course', () => {
     s.m.set(k, '{oops');
     expect(loadBest(s, orchard)).toBeNull();
     expect(loadBest(undefined, orchard)).toBeNull();
+  });
+});
+
+describe('second course', () => {
+  it('can be finished with ordinary shots, and progress runs from 0 to 1', () => {
+    const run = solve(frost);
+    expect(run?.world.state).toBe('done');
+    expect(run!.world.y).toBeGreaterThan(31); // in the hole, not on the ground beneath it
+    expect(crossing(frost, 18, 0.5, 32)).toBeGreaterThan(0.4);
+    expect(progress(frost, ...frost.tee)).toBe(0);
+    expect(progress(frost, 56, 32.5)).toBeGreaterThan(0.99);
   });
 });
 

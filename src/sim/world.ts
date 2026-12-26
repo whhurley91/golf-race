@@ -15,6 +15,7 @@ const SURFACE: Record<Material, { bounce: number; grip: number; roll: number }> 
   grass: { bounce: 0.42, grip: 0.18, roll: 9 },
   green: { bounce: 0.3, grip: 0.2, roll: 4 },
   sand: { bounce: 0, grip: 0.7, roll: 60 },
+  ice: { bounce: 0.3, grip: 0.03, roll: 2.5 },
   rock: { bounce: 0.5, grip: 0.1, roll: 9 },
   pad: { bounce: 0, grip: 0, roll: 0 },
 };
@@ -133,7 +134,7 @@ export class World {
     if (this.state !== 'move') return;
 
     const { cup, water, bounds } = this.level;
-    if (this.x > cup.x0 && this.x < cup.x1 && this.y < cup.y - 0.3) {
+    if (this.x > cup.x0 && this.x < cup.x1 && this.y < cup.y - 0.3 && this.y > cup.y - 3) {
       this.state = 'done'; this.emit('cup', 1); return;
     }
     if (this.y < bounds.y0 || water.some((w) => this.x > w.x0 && this.x < w.x1 && this.y < w.y)) {

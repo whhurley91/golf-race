@@ -1,15 +1,24 @@
 import type { Level, Material } from '../sim/level';
 import { PHYS, type Fx, type World } from '../sim/world';
 
-const TURF: Record<Material, [string, string]> = { // [body, lit top edge]
-  grass: ['#5f9a3c', '#a6cf4f'], green: ['#3fae6a', '#a4f0a8'], sand: ['#ecc27a', '#ffe9b8'],
-  pad: ['#e2376f', '#ff9fbd'], rock: ['#5b2f52', '#7d4570'],
+type Turf = Record<Material, [body: string, edge: string]>;
+interface Look { earth: string; sky: [string, string, string]; sun: string; hills: [string, string, string]; turf: Turf }
+const LOOKS: Record<Level['look'], Look> = {
+  autumn: {
+    earth: '#472341', sky: ['#58b9c4', '#bfe3cf', '#ffe2a6'], sun: '#fff6dc', hills: ['#f3b98a', '#e58a63', '#b9525a'],
+    turf: {
+      grass: ['#5f9a3c', '#a6cf4f'], green: ['#3fae6a', '#a4f0a8'], sand: ['#ecc27a', '#ffe9b8'],
+      pad: ['#e2376f', '#ff9fbd'], rock: ['#5b2f52', '#7d4570'], ice: ['#4fb6e0', '#d2f8ff'],
+    },
+  },
+  frost: {
+    earth: '#232b58', sky: ['#2f2d6b', '#8462ad', '#f7a9b4'], sun: '#fdf3ff', hills: ['#a985bf', '#7f69ab', '#5a4f8f'],
+    turf: {
+      grass: ['#a9c6ea', '#ffffff'], green: ['#2f9d68', '#8df0ae'], sand: ['#d9a86c', '#ffdfa6'],
+      pad: ['#e2376f', '#ff9fbd'], rock: ['#35417a', '#5366a8'], ice: ['#38a5da', '#c4f5ff'],
+    },
+  },
 };
-const EARTH = '#472341';
-const TREES: [number, number, number][] = [ // x, ground y, size
-  [-3, 0, 1.2], [9, 0, 0.9], [13.5, 0, 1.3], [33.5, 6, 1.1], [60, 6, 1.3], [65, 6, 0.8], [88, 6, 1], [93.6, 6, 0.8],
-  [110, 21, 0.9], [123.5, 21, 1.1], [172.6, 8, 0.4],
-];
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; g: number }
 export interface View { aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
 
@@ -17,7 +26,7 @@ export class Scene {
   private g: CanvasRenderingContext2D;
   private w = 1; private h = 1; private dpr = 1;
   private cx = 0; private cy = 6; private zoom = 1;
-  private paths: Path2D[]; private edges = new Map<Material, Path2D[]>();
+  private paths: Path2D[] = []; private look!: Look; private edges = new Map<Material, Path2D[]>();
   private bits: Bit[] = [];
   private trail: [number, number][] = [];
   private spin = 0; private shake = 0; private pulse = 0; private wasReady = true; private t = 0;
@@ -25,10 +34,16 @@ export class Scene {
 
   constructor(private canvas: HTMLCanvasElement, private level: Level) {
     this.g = canvas.getContext('2d')!;
+    this.setLevel(level);
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.resize();
+  }
+  setLevel(level: Level) {
+    this.level = level; this.look = LOOKS[level.look]; this.edges.clear();
     this.paths = level.solids.map((s) => {
       const p = new Path2D(); s.points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); return p;
     });
-    for (const m of ['rock', 'grass', 'green', 'sand', 'pad'] as Material[]) {
+    for (const m of ['rock', 'grass', 'green', 'sand', 'ice', 'pad'] as Material[]) {
       this.edges.set(m, level.solids.map((s) => {
         const p = new Path2D();
         s.points.forEach(([x, y], i) => {
@@ -38,8 +53,6 @@ export class Scene {
         return p;
       }));
     }
-    new ResizeObserver(() => this.resize()).observe(canvas);
-    this.resize();
   }
   private resize() {
     this.dpr = Math.min(2, devicePixelRatio || 1);
@@ -85,19 +98,20 @@ export class Scene {
 
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.backdrop(s);
+    this.snow(s);
     const S = s * this.dpr;
     g.setTransform(S, 0, 0, -S, (this.w / 2 - (this.cx + jx) * s) * this.dpr, (this.h / 2 + (this.cy + jy) * s) * this.dpr);
     g.lineJoin = g.lineCap = 'round';
 
-    for (const [x, y, z] of TREES) if (z && Math.abs(x - this.cx) < hw + 5) this.tree(x, y, z);
+    for (const [x, y, z] of level.trees) if (z && Math.abs(x - this.cx) < hw + 5) this.tree(x, y, z);
     this.flag();
     for (const q of level.water) this.water(q);
     level.solids.forEach((_, i) => {
       g.save(); g.clip(this.paths[i]);
-      g.fillStyle = EARTH; g.fill(this.paths[i]);
+      g.fillStyle = this.look.earth; g.fill(this.paths[i]);
       for (const [m, ps] of this.edges) {
-        g.strokeStyle = TURF[m][0]; g.lineWidth = m === 'rock' ? 0.9 : m === 'sand' ? 3 : 2.1; g.stroke(ps[i]);
-        g.strokeStyle = TURF[m][1]; g.lineWidth = m === 'rock' ? 0.25 : 0.7; g.stroke(ps[i]);
+        g.strokeStyle = this.look.turf[m][0]; g.lineWidth = m === 'rock' ? 0.9 : m === 'sand' ? 3 : 2.1; g.stroke(ps[i]);
+        g.strokeStyle = this.look.turf[m][1]; g.lineWidth = m === 'rock' ? 0.25 : 0.7; g.stroke(ps[i]);
       }
       g.restore();
     });
@@ -131,10 +145,10 @@ export class Scene {
   private backdrop(s: number) {
     const { g, w, h } = this;
     const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#58b9c4'); sky.addColorStop(0.55, '#bfe3cf'); sky.addColorStop(1, '#ffe2a6');
+    sky.addColorStop(0, this.look.sky[0]); sky.addColorStop(0.55, this.look.sky[1]); sky.addColorStop(1, this.look.sky[2]);
     g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#fff6dc'; g.beginPath(); g.arc(w * 0.74 - this.cx * 0.3, h * 0.24, Math.min(w, h) * 0.1, 0, 7); g.fill();
-    const layers: [string, number, number, number][] = [['#f3b98a', 0.12, 0.5, 60], ['#e58a63', 0.25, 0.64, 44], ['#b9525a', 0.42, 0.78, 34]];
+    g.fillStyle = this.look.sun; g.beginPath(); g.arc(w * 0.74 - this.cx * 0.3, h * 0.24, Math.min(w, h) * 0.1, 0, 7); g.fill();
+    const layers: [string, number, number, number][] = [[this.look.hills[0], 0.12, 0.5, 60], [this.look.hills[1], 0.25, 0.64, 44], [this.look.hills[2], 0.42, 0.78, 34]];
     layers.forEach(([color, par, base, amp], n) => {
       const off = this.cx * s * par, y0 = h * base + (this.cy - 6) * s * par * 0.5;
       const at = (x: number) => y0 + Math.sin((x + off) / (150 - n * 25) + n * 2) * amp * 0.5 + Math.sin((x + off) / 61 + n) * amp * 0.2;
@@ -153,18 +167,41 @@ export class Scene {
   }
   private tree(x: number, y: number, z: number) {
     const { g } = this, sway = this.calm.matches ? 0 : Math.sin(this.t * 1.3 + x) * 0.08;
+    if (this.level.look === 'frost') { this.pine(x, y, z, sway); return; }
     g.strokeStyle = '#5b2f52'; g.lineWidth = 0.45 * z;
     g.beginPath(); g.moveTo(x, y - 0.3); g.lineTo(x + sway, y + 3 * z); g.stroke();
     const blob = (dx: number, dy: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x + dx * z + sway * 2, y + dy * z, r * z, 0, 7); g.fill(); };
     blob(-1, 3.4, 1.4, '#c9452f'); blob(1.1, 3.5, 1.5, '#c9452f'); blob(0, 4.6, 1.8, '#e0603a'); blob(-0.4, 5, 1, '#f28a4b');
     for (const [a, b] of [[-1.2, 3.3], [0.6, 4.1], [1.5, 3.2], [-0.4, 5.2]]) blob(a, b, 0.24, '#ffd45e');
   }
+  private pine(x: number, y: number, z: number, sway: number) {
+    const { g } = this;
+    g.fillStyle = '#3a2a55'; g.fillRect(x - 0.22 * z, y - 0.3, 0.44 * z, 1.6 * z);
+    for (let i = 0; i < 3; i++) {
+      const b = y + (1 + i * 1.35) * z, r = (1.9 - i * 0.45) * z, top = b + 2.1 * z, dx = sway * (i + 1);
+      g.fillStyle = ['#1f5c6b', '#277383', '#328a97'][i];
+      g.beginPath(); g.moveTo(x - r, b); g.lineTo(x + r, b); g.lineTo(x + dx, top); g.fill();
+      g.fillStyle = '#eef6ff'; // snow on the tip of each tier
+      g.beginPath(); g.moveTo(x + dx, top); g.lineTo(x - r * 0.45, b + 1.15 * z); g.lineTo(x - r * 0.1, b + 1.35 * z); g.lineTo(x + r * 0.45, b + 1.1 * z); g.fill();
+    }
+  }
+  /** Falling snow, drifting a little slower than the camera. */
+  private snow(s: number) {
+    if (this.level.look !== 'frost' || this.calm.matches) return;
+    const { g, w, h, t } = this, wrap = (n: number, m: number) => ((n % m) + m) % m;
+    g.fillStyle = '#ffffffb0'; g.beginPath();
+    for (let i = 0; i < 46; i++) {
+      const r = 1 + (i % 3), x = wrap(i * 97.3 + Math.sin(t + i) * 12 - this.cx * s * 0.6, w), y = wrap(i * 53.7 + t * (22 + (i % 5) * 9) + this.cy * s * 0.6, h);
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, 7);
+    }
+    g.fill();
+  }
   private water({ x0, x1, y }: { x0: number; x1: number; y: number }) {
     const { g } = this, t = this.calm.matches ? 0 : this.t;
     const wave = (lift: number, phase: number, fill: string) => {
-      g.fillStyle = fill; g.beginPath(); g.moveTo(x0, -1);
+      g.fillStyle = fill; g.beginPath(); g.moveTo(x0, y - 5.2);
       for (let x = x0; x <= x1; x += 0.5) g.lineTo(x, y + lift + Math.sin(x * 1.1 + t * 2 + phase) * 0.14);
-      g.lineTo(x1, -1); g.fill();
+      g.lineTo(x1, y - 5.2); g.fill();
     };
     wave(0.25, 1.5, '#8fdcd8'); wave(0, 0, '#2f93a6'); wave(-1.6, 3, '#22788f');
   }
@@ -196,7 +233,7 @@ export class Scene {
       g.globalAlpha = 0.45 + Math.sin(this.t * 7) * 0.15; g.fillStyle = '#ffb52e';
       g.beginPath(); g.arc(w.x, w.y, PHYS.r * 1.7, 0, 7); g.fill(); g.globalAlpha = 1;
     }
-    this.disc(w.x, w.y, PHYS.r * 1.04, '#fffdf6', EARTH);
+    this.disc(w.x, w.y, PHYS.r * 1.04, '#fffdf6', this.look.earth);
     g.save(); g.translate(w.x, w.y); g.rotate(this.spin);
     g.strokeStyle = w.armed === 'sticky' ? '#ffb52e' : '#e2376f'; g.lineWidth = 0.17; g.beginPath(); g.moveTo(-0.38, 0); g.lineTo(0.38, 0); g.stroke();
     g.restore();
@@ -207,13 +244,13 @@ export class Scene {
     g.save(); g.translate(w.x - side * (PHYS.r + 0.3 + back), w.y - PHYS.r); g.scale(side, 1); g.rotate(-back * 0.12);
     g.strokeStyle = '#fff6dc'; g.lineWidth = 0.2; g.beginPath(); g.moveTo(-0.2, 0.3); g.lineTo(-1.3, 4.2); g.stroke();
     g.strokeStyle = '#e2376f'; g.lineWidth = 0.36; g.beginPath(); g.moveTo(-1.05, 3.3); g.lineTo(-1.3, 4.2); g.stroke();
-    g.fillStyle = '#fff6dc'; g.strokeStyle = EARTH; g.lineWidth = 0.12; g.beginPath(); g.roundRect(-0.65, 0.05, 0.75, 0.6, 0.15); g.fill(); g.stroke();
+    g.fillStyle = '#fff6dc'; g.strokeStyle = this.look.earth; g.lineWidth = 0.12; g.beginPath(); g.roundRect(-0.65, 0.05, 0.75, 0.6, 0.15); g.fill(); g.stroke();
     g.restore();
   }
   private aim(w: World, a: NonNullable<View['aim']>) {
     const { g } = this;
     g.globalAlpha = a.ready ? 1 : 0.35;
-    a.pts.forEach(([x, y], i) => this.disc(x, y, 0.32 - i * 0.012, '#fff', EARTH));
+    a.pts.forEach(([x, y], i) => this.disc(x, y, 0.32 - i * 0.012, '#fff', this.look.earth));
     // Power ring around the ball
     g.lineWidth = 0.32; g.strokeStyle = '#47234166'; g.beginPath(); g.arc(w.x, w.y, 1.25, 0, 6.2832); g.stroke();
     g.strokeStyle = a.power > 0.85 ? '#e2376f' : a.power > 0.5 ? '#ffb52e' : '#fff';
