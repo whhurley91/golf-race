@@ -1,0 +1,58 @@
+import type { Level } from '../sim/level';
+import { HZ, PHYS, World, type Action, type Input } from '../sim/world';
+
+/** One attempt. Everything that happened can be rebuilt from `inputs`. */
+export class Run {
+  readonly world: World;
+  readonly inputs: Input[] = [];
+  constructor(level: Level) { this.world = new World(level); }
+  get started() { return this.world.shots > 0; }
+  act(a: Action): boolean {
+    const t = this.world.tick;
+    if (!this.world.apply(a)) return false;
+    this.inputs.push({ ...a, t } as Input);
+    return true;
+  }
+  /** The clock waits for the first shot. */
+  step() { if (this.started) this.world.step(); }
+}
+
+/** Plays stored inputs back, one tick at a time. */
+export class Replay {
+  readonly world: World;
+  private i = 0;
+  constructor(level: Level, private inputs: readonly Input[]) { this.world = new World(level); }
+  step() {
+    while (this.i < this.inputs.length && this.inputs[this.i].t <= this.world.tick) this.world.apply(this.inputs[this.i++]);
+    this.world.step();
+  }
+}
+
+export const seconds = (ticks: number) => ticks / HZ;
+export const clock = (ticks: number) => {
+  const c = Math.floor((ticks * 100) / HZ);
+  const s = Math.floor(c / 100) % 60;
+  return `${Math.floor(c / 6000)}:${String(s).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}`;
+};
+
+export interface Best { ticks: number; shots: number; inputs: Input[] }
+type Store = Pick<Storage, 'getItem' | 'setItem'>;
+const key = (l: Level) => `golf-race:best:${l.id}`;
+// If the course or physics change, an old ghost would play out differently, so its save is dropped.
+const stamp = (l: Level) => JSON.stringify([PHYS, l]).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+export function saveBest(store: Store | undefined, level: Level, best: Best) {
+  try { store?.setItem(key(level), JSON.stringify({ stamp: stamp(level), ...best })); } catch { /* storage is full or blocked */ }
+}
+
+export function loadBest(store: Store | undefined, level: Level): Best | null {
+  try {
+    const d = JSON.parse(store?.getItem(key(level)) ?? 'null');
+    if (!d || d.stamp !== stamp(level) || !Array.isArray(d.inputs) || !(d.ticks > 0)) return null;
+    // Trust a save only if replaying it really gives that time.
+    const r = new Replay(level, d.inputs);
+    while (r.world.state !== 'done' && r.world.tick <= Math.min(d.ticks, HZ * 1800)) r.step();
+    if (r.world.state !== 'done' || r.world.tick !== d.ticks) return null;
+    return { ticks: d.ticks, shots: r.world.shots, inputs: d.inputs };
+  } catch { return null; }
+}
