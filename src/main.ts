@@ -211,6 +211,7 @@ function finish() {
 
 const set = (id: string, text: string) => { const n = $(id); if (n.textContent !== text) n.textContent = text; };
 function hud(now: number) {
+  canvas.dataset.ready = String(!waiting && !finished && (race ? race.going : true) && me().ready); // read by tests/browser.mjs
   const ring = $('cancel');
   ring.hidden = !drag;
   if (drag) {

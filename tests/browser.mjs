@@ -8,16 +8,20 @@ const browser = await createRequire(import.meta.url)('playwright')[engine].launc
 const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
+// Waits on the game rather than the clock, so a slow computer still plays the same run
+const settled = () => page.waitForSelector('#stage[data-ready=true], #finish:not([hidden])', { timeout: 30000 });
 await page.goto(pathToFileURL('dist/index.html').href);
 await page.click('#modes [data-id=solo]');
-for (const [dx, dy, wait] of [[-110,130,3400],[-85,110,4600],[-130,50,3400],[-110,-10,4800],[-140,0,2500]]) { // the last is a putt
+for (const [dx, dy] of [[-110,130],[-85,110],[-130,50],[-110,-10],[-140,0]]) { // the last is a putt
   await page.mouse.move(420, 190); await page.mouse.down();
   await page.mouse.move(420 + dx, 190 + dy); await page.mouse.up();
-  await page.waitForTimeout(wait);
+  await page.waitForTimeout(200);
+  await settled();
 }
+await page.waitForSelector('#finish', { timeout: 3000 }).catch(() => {});
 if (shot) await page.screenshot({ path: shot });
 const done = await page.isVisible('#finish');
-console.log(engine, { done, shots: await page.textContent('#f-shots'), time: await page.textContent('#time'), errors });
+console.log(engine, { done, shots: await page.textContent('#shots'), time: await page.textContent('#time'), errors });
 // The best run is saved, and its ghost is back after a reload
 await page.reload();
 await page.waitForTimeout(300);
@@ -26,7 +30,7 @@ const ghost = await page.evaluate(() => !document.getElementById('them').hidden)
 await page.reload();
 await page.click('#modes [data-id=easy]');
 await page.click('#start', { timeout: 5000 });
-await page.waitForTimeout(3300);
+await page.waitForSelector('#stage[data-ready=true]', { timeout: 15000 });
 await page.mouse.move(420, 190); await page.mouse.down(); await page.mouse.move(330, 280); await page.mouse.up();
 await page.waitForTimeout(300);
 const raced = (await page.textContent('#shots')) === '1 shot';

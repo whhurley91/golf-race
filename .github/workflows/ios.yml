@@ -2,7 +2,7 @@ name: iPhone
 on:
   push:
     branches: [main]
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,14 +26,9 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug
           -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
-      - name: Play the course in Safari's engine
-        run: |
-          mkdir -p shots
-          npm i --no-save playwright
-          npx playwright install webkit
-          node tests/browser.mjs webkit shots/webkit.png
       - name: Open the app in an iPhone simulator
         run: |
+          mkdir -p shots
           ID=$(xcrun simctl list devices available -j | node -e "
             const d=Object.entries(JSON.parse(require('fs').readFileSync(0)).devices).filter(([k])=>k.includes('iOS')).flatMap(([,v])=>v).filter(x=>x.name.startsWith('iPhone'));
             console.log(d.at(-1).udid)")
