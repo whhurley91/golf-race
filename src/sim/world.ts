@@ -9,7 +9,7 @@ export const PHYS = {
   padVx: 9, padVy: 34, boostVx: 17, boostVy: 13,
   /** Slower contact than this doesn't move a resting ball. */
   knockSpeed: 0.8, knockBounce: 0.9,
-  /** Ticks to recharge after use. */
+  /** Ticks to recharge after use, before any upgrades. */
   cooldown: { sticky: 5 * HZ, rocket: 6 * HZ },
 };
 /** bounce: speed kept off the surface. grip: speed lost along it on impact. roll: slowing while rolling. */
@@ -57,7 +57,7 @@ export class World {
   private safe: [number, number];
   private edges: Edge[];
 
-  constructor(readonly level: Level, start: Pt = level.tee) {
+  constructor(readonly level: Level, start: Pt = level.tee, readonly recharge: Readonly<Record<Power, number>> = PHYS.cooldown) {
     [this.x, this.y] = start;
     this.safe = [this.x, this.y];
     this.edges = level.solids.flatMap((s) => s.points.map(([ax, ay], i) => {
@@ -74,11 +74,11 @@ export class World {
 
   /** Ticks until a power-up can be used again; 0 means it's charged. */
   cooling(p: Power) { const left = this.usableAt[p] - this.tick; return left > 0 ? left : 0; }
-  private spend(p: Power) { this.armed = null; this.usableAt[p] = this.tick + PHYS.cooldown[p]; }
+  private spend(p: Power) { this.armed = null; this.usableAt[p] = this.tick + this.recharge[p]; }
 
   /** A separate world with the ball resting in the same place, for trying shots out. */
   copy(): World {
-    const w = new World(this.level);
+    const w = new World(this.level, this.level.tee, this.recharge);
     w.x = this.x; w.y = this.y; w.onGreen = this.onGreen; w.ground = this.ground;
     return w;
   }

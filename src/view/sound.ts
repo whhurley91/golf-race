@@ -25,6 +25,8 @@ function noise(len: number, vol: number, freq: number) {
 }
 /** Countdown: three low notes, then a high one. */
 export function beep(go: boolean) { level = 1; tone(go ? 880 : 440, go ? 880 : 440, go ? 0.4 : 0.15, 0.2, 'triangle'); }
+/** Buying an upgrade. */
+export function chime() { level = 1; [660, 880, 1320].forEach((f, i) => tone(f, f, 0.2, 0.18, 'triangle', i * 0.07)); }
 export function play(e: Fx, volume = 1) {
   level = volume;
   const loud = Math.min(1, e.v / 25);

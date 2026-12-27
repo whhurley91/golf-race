@@ -1,5 +1,5 @@
 import type { Level } from '../sim/level';
-import { HZ, World, type Action } from '../sim/world';
+import { HZ, World, type Action, type Power } from '../sim/world';
 import { Bot, type Skill } from './bot';
 
 export interface Racer { name: string; color: string; world: World; bot: Bot | null; /** Race ticks at the finish. */ finish: number | null }
@@ -12,10 +12,11 @@ export class Race {
   countdown = 3 * HZ;
   tick = 0;
 
-  constructor(level: Level, skill: Skill, seed: number) {
-    const spot = (i: number) => new World(level, [level.tee[0] + i * 1.5, level.tee[1]]);
+  /** `recharge` is the person's; bots have no upgrades. */
+  constructor(level: Level, skill: Skill, seed: number, recharge?: Record<Power, number>) {
+    const spot = (i: number, r?: Record<Power, number>) => new World(level, [level.tee[0] + i * 1.5, level.tee[1]], r);
     this.racers = [
-      { name: 'You', color: '#fffdf6', world: spot(0), bot: null, finish: null },
+      { name: 'You', color: '#fffdf6', world: spot(0, recharge), bot: null, finish: null },
       ...BOTS.map(([name, color, handicap], i) => {
         const world = spot([-2, -1, 1][i]);
         return { name, color, world, bot: new Bot(level, world, skill, seed + i * 7919, handicap), finish: null };
