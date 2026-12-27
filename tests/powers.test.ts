@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { canyon, ember, levels, moon, type Level } from '../src/sim/level';
+import { canyon, ember, levels, moon, orchard, type Level } from '../src/sim/level';
 import { BASIC, HZ, POWERS, World, type Kit, type Power } from '../src/sim/world';
 import { Race } from '../src/game/race';
+import { play } from './human';
 import { solve } from './solver';
 
 const flat: Level = {
@@ -62,6 +63,25 @@ describe('new courses', () => {
     const r = solve(level, () => true, 1.5, 6);
     expect(r?.world.state).toBe('done');
   }, 90000);
+  it('ordinary shots rarely end in water or space', () => {
+    for (const level of [canyon, ember, moon]) {
+      const shots = Array.from({ length: 15 }, (_, i) => play(level, i + 1).log).flat();
+      expect(shots.filter((s) => s.wet).length / shots.length).toBeLessThan(0.18);
+    }
+  }, 60000);
+  it('putts drop as easily on the moon as anywhere', () => {
+    const drops = (level: Level) => {
+      let n = 0;
+      for (let v = 1; v <= 18; v += 0.5) {
+        const w = new World(level); w.x = level.cup.x0 - 5; w.y = level.cup.y + 1.2; w.state = 'move';
+        while (!w.ready) w.step();
+        w.apply({ k: 'putt', v }); while (w.state === 'move') w.step();
+        if (w.x > level.cup.x0 && w.x < level.cup.x1) n++;
+      }
+      return n;
+    };
+    expect(drops(moon)).toBeGreaterThan(drops(orchard) * 0.8);
+  });
   it('nothing escapes any course, even with everything upgraded', () => {
     for (const level of levels) for (let i = 0; i < 40; i++) {
       const w = new World(level, level.tee, top); const over = () => w.state === 'done'; let s = i * 7919 + 1; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647;

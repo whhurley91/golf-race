@@ -10,7 +10,7 @@ export const MAX = COST.length + 1;
 /** Price of a new power-up. Sticky and Rocket are free. */
 export const UNLOCK: Record<Power, number> = { sticky: 0, rocket: 0, float: 50, heavy: 70, blast: 90 };
 export const SLOTS = 3;
-const PLACES = [30, 18, 10, 5], RATE: Record<Skill, number> = { easy: 1, medium: 1.5, hard: 2 };
+const PLACES = [40, 25, 15, 8], RATE: Record<Skill, number> = { easy: 1, medium: 1.5, hard: 2 };
 
 export const racePrize = (skill: Skill, place: number) => Math.round((PLACES[place] ?? 0) * RATE[skill]);
 export const soloPrize = (newBest: boolean) => (newBest ? 15 : 5);

@@ -80,6 +80,8 @@ export class World {
   /** Reach of a blast that `collide` has yet to act on. */
   private blast = 0;
   private launched = 0;
+  /** Putts roll under normal gravity everywhere; on the moon they would skim over the hole. */
+  private putting = false;
   /** Leaning on another ball, which counts as support when deciding whether it has stopped. */
   private propped = false;
   private still = 0;
@@ -167,13 +169,14 @@ export class World {
     if (v < 0.5 && v > -0.5) return false;
     v = v > PHYS.maxPutt ? PHYS.maxPutt : v < -PHYS.maxPutt ? -PHYS.maxPutt : v;
     this.launch(this.ground.ny * v, -this.ground.nx * v);
+    this.putting = true;
     this.emit('putt', v < 0 ? -v : v);
     return true;
   }
   private launch(vx: number, vy: number) {
     this.safe = [this.x, this.y];
     this.vx = vx; this.vy = vy; this.state = 'move'; this.still = 0; this.shots++;
-    this.floating = this.heavy = false; this.launched = this.tick;
+    this.floating = this.heavy = this.putting = false; this.launched = this.tick;
   }
 
   step(): void {
@@ -184,7 +187,7 @@ export class World {
       if (--this.wait <= 0) { [this.x, this.y] = this.safe; this.vx = this.vy = 0; this.state = 'rest'; this.readyAt = this.tick + PHYS.readyTicks; }
       return;
     }
-    this.vy -= PHYS.gravity * (this.level.gravity ?? 1) * (this.floating ? POWER.float[this.kit.float.strength - 1] : 1) * DT;
+    this.vy -= PHYS.gravity * (this.putting ? 1 : this.level.gravity ?? 1) * (this.floating ? POWER.float[this.kit.float.strength - 1] : 1) * DT;
     const v = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
     if (v > PHYS.maxSpeed) { this.vx *= PHYS.maxSpeed / v; this.vy *= PHYS.maxSpeed / v; }
     this.x += this.vx * DT; this.y += this.vy * DT;
