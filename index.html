@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Orchard Run</title>
-<meta name="claude:search" content="Orchard Run is a side-view golf racing game. Race three bots, with balls that knock each other around, or play solo. Drag back and let go to hit the ball across slopes, sand, ice, water and launch pads, putt on the green, and reach the hole as fast as you can. It has two courses, an autumn orchard and a snowy climb, with Sticky and Rocket power-ups that can be upgraded with coins earned in play, a clock, and a ghost of your best run. Similar to Golf Blitz.">
+<meta name="claude:search" content="Orchard Run is a side-view golf racing game. Race three bots, with balls that knock each other around, or play solo. Drag back and let go to hit the ball across slopes, sand, ice, water and launch pads, putt on the green, and reach the hole as fast as you can. It has five courses, an orchard, a snowy climb, a canyon, a lava cave and the moon, with Sticky, Rocket, Float, Heavy and Blast power-ups that are unlocked and upgraded with coins earned in play, a clock, and a ghost of your best run. Similar to Golf Blitz.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#58b9c4">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,15 +26,12 @@
 <button id="store" class="hud open-shop coin" aria-label="Upgrades"><span class="coins">0</span>Upgrades</button>
 <div id="setup" class="hud">
   <div id="modes" class="chips" role="group" aria-label="Opponents"></div>
-  <div id="courses" class="chips" role="group" aria-label="Course"></div>
+  <div class="chips"><button id="course" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M7 21V4l10 4-10 4"/></svg><span id="course-name"></span></button></div>
 </div>
 <button id="start" class="hud" hidden>Start race</button>
 <div id="count" class="hud" aria-live="assertive"></div>
 <div id="cancel" class="hud" hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
-<div id="powers" class="hud">
-  <button id="sticky" class="power" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5.500" fill="#fffdf6"/><path d="M3 15.500h18M6 15.500v3.500M12 15.500v5.500M17.500 15.500v2.500"/></svg>Sticky<b id="sticky-s"></b></button>
-  <button id="rocket" class="power" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 15C8 9 13 3.500 20 4c.5 7-5 12-11 11z" fill="#fffdf6"/><path d="M8.500 10.500L5 12l4 3 3 4 1.500-3.500M6 16.500L3.500 20.500l4-2.500"/><circle cx="14.500" cy="9.500" r="1.200"/></svg>Rocket<b id="rocket-s"></b></button>
-</div>
+<div id="powers" class="hud"></div>
 <div id="finish" hidden role="dialog" aria-labelledby="f-title">
   <div id="card">
     <h1 id="f-title"></h1>
@@ -50,12 +47,16 @@
 <div id="shop" hidden role="dialog" aria-labelledby="s-title">
   <div class="sheet">
     <h2 id="s-title">Upgrades <span class="coin coins">0</span></h2>
-    <ul>
-      <li><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5.500" fill="#fffdf6"/><path d="M3 15.500h18M6 15.500v3.500M12 15.500v5.500M17.500 15.500v2.500"/></svg><div><strong>Sticky</strong> <span id="lv-sticky"></span><br><span id="gain-sticky"></span></div><button id="buy-sticky" class="buy"></button></li>
-      <li><svg viewBox="0 0 24 24"><path d="M9 15C8 9 13 3.500 20 4c.5 7-5 12-11 11z" fill="#fffdf6"/><path d="M8.500 10.500L5 12l4 3 3 4 1.500-3.500M6 16.500L3.500 20.500l4-2.500"/><circle cx="14.500" cy="9.500" r="1.200"/></svg><div><strong>Rocket</strong> <span id="lv-rocket"></span><br><span id="gain-rocket"></span></div><button id="buy-rocket" class="buy"></button></li>
-    </ul>
-    <p>Earn coins by finishing. Harder bots and better places pay more.</p>
+    <p>Carry up to three. Finish races to earn coins: harder bots and better places pay more.</p>
+    <ul id="shop-list"></ul>
     <button id="close">Close</button>
+  </div>
+</div>
+<div id="picker" hidden role="dialog" aria-labelledby="p-title">
+  <div class="sheet">
+    <h2 id="p-title">Pick a course</h2>
+    <div id="courses"></div>
+    <button id="picker-close">Close</button>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

@@ -13,7 +13,7 @@ export function play(level: Level, seed: number, { angle = 4, power = 0.06, thin
   };
   const roll = (w: World, a: Action) => {
     const n = w.copy(); n.apply(a);
-    while (n.state === 'move' && n.tick < HZ * 10) n.step();
+    while (n.state === 'move' && n.tick < HZ * 20) n.step();
     return n;
   };
   const value = (w: World) => w.state === 'done' ? 1.3 : w.state === 'splash' ? -0.2 : progress(level, w.x, w.y);

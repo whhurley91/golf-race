@@ -208,7 +208,7 @@ describe('second course', () => {
   }, 60000); // a long search, and cloud machines are slower
 });
 
-it('a sloppy player still finishes both courses in a reasonable time', () => {
+it('a sloppy player finishes every course in a reasonable time', () => {
   for (const level of levels) {
     const runs = Array.from({ length: 9 }, (_, i) => play(level, i + 1));
     expect(runs.every((r) => r.done)).toBe(true);

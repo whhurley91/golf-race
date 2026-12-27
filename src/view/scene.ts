@@ -1,27 +1,42 @@
-import type { Level, Material } from '../sim/level';
+import type { Level, Material, Water } from '../sim/level';
 import { PHYS, type Fx, type World } from '../sim/world';
 
 type Turf = Record<Material, [body: string, edge: string]>;
-interface Look { earth: string; sky: [string, string, string]; sun: string; hills: [string, string, string]; turf: Turf }
+interface Look { earth: string; sky: [string, string, string]; sun: string; hills: [string, string, string]; turf: Turf; water: [string, string, string] }
+const BLUE: Look['water'] = ['#8fdcd8', '#2f93a6', '#22788f'];
+const COMMON = { pad: ['#e2376f', '#ff9fbd'], rubber: ['#7a4fd0', '#c3a6ff'], ice: ['#4fb6e0', '#d2f8ff'] } as const satisfies Partial<Record<Material, readonly [string, string]>>;
+const turf = (t: Pick<Turf, 'grass' | 'green' | 'sand' | 'rock'>): Turf => ({ ...(COMMON as unknown as Turf), ...t });
 const LOOKS: Record<Level['look'], Look> = {
   autumn: {
-    earth: '#472341', sky: ['#58b9c4', '#bfe3cf', '#ffe2a6'], sun: '#fff6dc', hills: ['#f3b98a', '#e58a63', '#b9525a'],
+    earth: '#472341', sky: ['#58b9c4', '#bfe3cf', '#ffe2a6'], sun: '#fff6dc', hills: ['#f3b98a', '#e58a63', '#b9525a'], water: BLUE,
     turf: {
       grass: ['#5f9a3c', '#a6cf4f'], green: ['#3fae6a', '#a4f0a8'], sand: ['#ecc27a', '#ffe9b8'],
-      pad: ['#e2376f', '#ff9fbd'], rock: ['#5b2f52', '#7d4570'], ice: ['#4fb6e0', '#d2f8ff'],
+      pad: ['#e2376f', '#ff9fbd'], rock: ['#5b2f52', '#7d4570'], ice: ['#4fb6e0', '#d2f8ff'], rubber: ['#7a4fd0', '#c3a6ff'],
     },
   },
   frost: {
-    earth: '#232b58', sky: ['#2f2d6b', '#8462ad', '#f7a9b4'], sun: '#fdf3ff', hills: ['#a985bf', '#7f69ab', '#5a4f8f'],
+    earth: '#232b58', sky: ['#2f2d6b', '#8462ad', '#f7a9b4'], sun: '#fdf3ff', hills: ['#a985bf', '#7f69ab', '#5a4f8f'], water: BLUE,
     turf: {
       grass: ['#a9c6ea', '#ffffff'], green: ['#2f9d68', '#8df0ae'], sand: ['#d9a86c', '#ffdfa6'],
-      pad: ['#e2376f', '#ff9fbd'], rock: ['#35417a', '#5366a8'], ice: ['#38a5da', '#c4f5ff'],
+      pad: ['#e2376f', '#ff9fbd'], rock: ['#35417a', '#5366a8'], ice: ['#38a5da', '#c4f5ff'], rubber: ['#7a4fd0', '#c3a6ff'],
     },
+  },
+  desert: {
+    earth: '#6b2d2a', sky: ['#3f9fc9', '#f7d9a0', '#ffb877'], sun: '#fff3cf', hills: ['#eeb078', '#d9804f', '#a94f3d'], water: BLUE,
+    turf: turf({ grass: ['#d08a45', '#ffd08a'], green: ['#4a9c4e', '#b5e86f'], sand: ['#f0cf8c', '#fff0c4'], rock: ['#85403a', '#b0604c'] }),
+  },
+  lava: {
+    earth: '#2a1a2e', sky: ['#1d1024', '#5b1f33', '#b8402e'], sun: '#ff9a4a', hills: ['#5a2136', '#43192f', '#2f1226'], water: ['#ffd75e', '#ff7a2e', '#d9361e'],
+    turf: turf({ grass: ['#6d5a7a', '#b8a3c4'], green: ['#2f9d68', '#8df0ae'], sand: ['#8a6a5a', '#d6b096'], rock: ['#44304a', '#664a6c'] }),
+  },
+  moon: {
+    earth: '#33385e', sky: ['#0d1030', '#262a63', '#5a4a94'], sun: '#8fc7f0', hills: ['#4a4f86', '#3b3f72', '#2d305c'], water: BLUE,
+    turf: turf({ grass: ['#8d93bd', '#dfe3ff'], green: ['#2fa58a', '#8ff5d2'], sand: ['#b3a6c9', '#efe6ff'], rock: ['#474d7c', '#666da3'] }),
   },
 };
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; g: number }
 interface Rival { name: string; color: string; world: World }
-export interface View { aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
+export interface View { /** Something is queued for the next shot. */ glow: 'sticky' | 'other' | null; aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
 
 export class Scene {
   private g: CanvasRenderingContext2D;
@@ -29,6 +44,7 @@ export class Scene {
   private cx = 0; private cy = 6; private zoom = 1;
   private paths: Path2D[] = []; private look!: Look; private edges = new Map<Material, Path2D[]>();
   private bits: Bit[] = [];
+  private rings: { x: number; y: number; r: number; t: number }[] = [];
   private trail: [number, number][] = [];
   private spin = 0; private shake = 0; private pulse = 0; private wasReady = true; private t = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -44,7 +60,7 @@ export class Scene {
     this.paths = level.solids.map((s) => {
       const p = new Path2D(); s.points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); return p;
     });
-    for (const m of ['rock', 'grass', 'green', 'sand', 'ice', 'pad'] as Material[]) {
+    for (const m of ['rock', 'grass', 'green', 'sand', 'ice', 'pad', 'rubber'] as Material[]) {
       this.edges.set(m, level.solids.map((s) => {
         const p = new Path2D();
         s.points.forEach(([x, y], i) => {
@@ -60,7 +76,7 @@ export class Scene {
     this.w = Math.max(1, this.canvas.clientWidth); this.h = Math.max(1, this.canvas.clientHeight);
     this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
   }
-  reset(w: World) { this.bits = []; this.trail = []; this.cx = w.x + 8; this.cy = w.y + 5; this.shake = 0; this.zoom = 1; }
+  reset(w: World) { this.bits = []; this.rings = []; this.trail = []; this.cx = w.x + 8; this.cy = w.y + 5; this.shake = 0; this.zoom = 1; }
 
   react(e: Fx, mine = true) {
     const burst = (n: number, colors: string[], sp: number, g = 25, up = 0.5) => {
@@ -75,9 +91,12 @@ export class Scene {
     if (e.k === 'knock') { burst(12, ['#fff', '#ffe08a'], 7); this.shake = Math.max(this.shake, mine ? Math.min(0.5, e.v / 50) : 0); }
     if (e.k === 'sand') burst(16, ['#ffe9b8', '#ecc27a'], 6);
     if (e.k === 'pad') { burst(14, ['#ff9fbd', '#fff'], 8); if (mine) this.shake = 0.35; }
-    if (e.k === 'splash') burst(26, ['#c9f4f2', '#4fb3bf', '#fff'], 9, 30, 1);
+    if (e.k === 'splash') burst(26, [this.look.water[0], this.look.water[1], '#fff'], 9, 30, 1);
     if (e.k === 'stick') burst(12, ['#ffb52e', '#ffe08a'], 5);
     if (e.k === 'boost') { burst(24, ['#ff5a36', '#ffb52e', '#fff3d6'], 9, 0, 0); if (mine) this.shake = 0.5; }
+    if (e.k === 'float') burst(14, ['#8fd3f0', '#fff'], 4, -6, 0);
+    if (e.k === 'heavy') burst(12, ['#b9a5d6', '#6d5a8f'], 5);
+    if (e.k === 'blast') { this.rings.push({ x: e.x, y: e.y, r: e.v, t: 0 }); burst(22, ['#ff9fbd', '#fff', '#e2376f'], 12, 0, 0); this.shake = Math.max(this.shake, mine ? 0.5 : 0.25); }
     if (e.k === 'cup') burst(this.calm.matches ? 0 : 70, ['#e2376f', '#ffb52e', '#fff', '#a4f0a8', '#4fb3bf'], 15, 18, 1.1);
   }
 
@@ -136,7 +155,9 @@ export class Scene {
     this.pulse = Math.max(0, this.pulse - dt * 2.5);
     if (w.onGreen && w.ready) this.putter(w, v);
     if (v.aim) this.aim(w, v.aim);
-    if (w.state !== 'splash' && w.state !== 'done') this.ball(dt, w);
+    this.rings = this.rings.filter((r) => (r.t += dt * 2.6) < 1);
+    for (const r of this.rings) { g.globalAlpha = 1 - r.t; g.strokeStyle = '#ff9fbd'; g.lineWidth = 0.6; g.beginPath(); g.arc(r.x, r.y, r.r * Math.sqrt(r.t), 0, 7); g.stroke(); g.globalAlpha = 1; }
+    if (w.state !== 'splash' && w.state !== 'done') this.ball(dt, w, v.glow);
 
     this.bits = this.bits.filter((b) => (b.life -= dt) > 0);
     for (const b of this.bits) {
@@ -151,6 +172,11 @@ export class Scene {
     const sky = g.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, this.look.sky[0]); sky.addColorStop(0.55, this.look.sky[1]); sky.addColorStop(1, this.look.sky[2]);
     g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    if (this.level.look === 'moon') {
+      g.fillStyle = '#ffffffc0'; g.beginPath();
+      for (let i = 0; i < 70; i++) { const x = (i * 137.5) % w, y = (i * 71.3) % (h * 0.75), r = 0.6 + (i % 4) * 0.4; g.moveTo(x + r, y); g.arc(x, y, r, 0, 7); }
+      g.fill();
+    }
     g.fillStyle = this.look.sun; g.beginPath(); g.arc(w * 0.74 - this.cx * 0.3, h * 0.24, Math.min(w, h) * 0.1, 0, 7); g.fill();
     const layers: [string, number, number, number][] = [[this.look.hills[0], 0.12, 0.5, 60], [this.look.hills[1], 0.25, 0.64, 44], [this.look.hills[2], 0.42, 0.78, 34]];
     layers.forEach(([color, par, base, amp], n) => {
@@ -159,7 +185,7 @@ export class Scene {
       g.fillStyle = color; g.beginPath(); g.moveTo(0, h);
       for (let x = 0; x <= w + 8; x += 8) g.lineTo(x, at(x));
       g.lineTo(w, h); g.fill();
-      if (!n) return;
+      if (!n || this.level.look === 'moon' || this.level.look === 'lava' || (this.level.look === 'desert' && n < 2)) return;
       // Rows of round orchard trees along the ridge
       const gap = 62 - n * 8, r = 7 + n * 4;
       g.beginPath();
@@ -172,6 +198,8 @@ export class Scene {
   private tree(x: number, y: number, z: number) {
     const { g } = this, sway = this.calm.matches ? 0 : Math.sin(this.t * 1.3 + x) * 0.08;
     if (this.level.look === 'frost') { this.pine(x, y, z, sway); return; }
+    if (this.level.look === 'desert') { this.cactus(x, y, z); return; }
+    if (this.level.look === 'lava' || this.level.look === 'moon') { this.crystal(x, y, z); return; }
     g.strokeStyle = '#5b2f52'; g.lineWidth = 0.45 * z;
     g.beginPath(); g.moveTo(x, y - 0.3); g.lineTo(x + sway, y + 3 * z); g.stroke();
     const blob = (dx: number, dy: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x + dx * z + sway * 2, y + dy * z, r * z, 0, 7); g.fill(); };
@@ -186,6 +214,24 @@ export class Scene {
     g.strokeStyle = '#e2376f'; g.lineWidth = 0.34; g.beginPath(); g.moveTo(-0.6, 0); g.lineTo(0.6, 0); g.moveTo(0.1, 0.5); g.lineTo(0.6, 0); g.lineTo(0.1, -0.5); g.stroke();
     g.restore();
   }
+  private cactus(x: number, y: number, z: number) {
+    const { g } = this;
+    for (const [c, w] of [['#2f6b3f', 1.1], ['#4c9a55', 0.65]] as const) {
+      g.strokeStyle = c; g.lineWidth = w * z; g.beginPath();
+      g.moveTo(x, y); g.lineTo(x, y + 4.6 * z); g.moveTo(x, y + 1.7 * z); g.lineTo(x - 1.5 * z, y + 1.7 * z); g.lineTo(x - 1.5 * z, y + 3.1 * z);
+      g.moveTo(x, y + 2.4 * z); g.lineTo(x + 1.5 * z, y + 2.4 * z); g.lineTo(x + 1.5 * z, y + 3.9 * z); g.stroke();
+    }
+    this.disc(x, y + 5.1 * z, 0.3 * z, '#ff7aa2', '#c9456f');
+  }
+  /** Glowing crystals for the cave and the moon. */
+  private crystal(x: number, y: number, z: number) {
+    const { g } = this, [dark, light] = this.level.look === 'lava' ? ['#c9362b', '#ff9a4a'] : ['#3f7fc4', '#a8e4ff'];
+    for (const [dx, h, lean] of [[-0.9, 1.9, -0.5], [0.9, 2.3, 0.6], [0, 3.4, 0.1]]) {
+      const bx = x + dx * z, top = y + h * z, w = 0.55 * z;
+      g.fillStyle = dark; g.beginPath(); g.moveTo(bx - w, y - 0.3); g.lineTo(bx - w + lean * z, top - 0.6 * z); g.lineTo(bx + lean * z, top); g.lineTo(bx + w + lean * z, top - 0.6 * z); g.lineTo(bx + w, y - 0.3); g.fill();
+      g.fillStyle = light; g.beginPath(); g.moveTo(bx - w, y - 0.3); g.lineTo(bx - w + lean * z, top - 0.6 * z); g.lineTo(bx + lean * z, top); g.lineTo(bx, y - 0.3); g.fill();
+    }
+  }
   private pine(x: number, y: number, z: number, sway: number) {
     const { g } = this;
     g.fillStyle = '#3a2a55'; g.fillRect(x - 0.22 * z, y - 0.3, 0.44 * z, 1.6 * z);
@@ -197,25 +243,26 @@ export class Scene {
       g.beginPath(); g.moveTo(x + dx, top); g.lineTo(x - r * 0.45, b + 1.15 * z); g.lineTo(x - r * 0.1, b + 1.35 * z); g.lineTo(x + r * 0.45, b + 1.1 * z); g.fill();
     }
   }
-  /** Falling snow, drifting a little slower than the camera. */
+  /** Falling snow, or embers rising in the cave, drifting a little slower than the camera. */
   private snow(s: number) {
-    if (this.level.look !== 'frost' || this.calm.matches) return;
+    const lava = this.level.look === 'lava';
+    if ((this.level.look !== 'frost' && !lava) || this.calm.matches) return;
     const { g, w, h, t } = this, wrap = (n: number, m: number) => ((n % m) + m) % m;
-    g.fillStyle = '#ffffffb0'; g.beginPath();
+    g.fillStyle = lava ? '#ff9a4ab0' : '#ffffffb0'; g.beginPath();
     for (let i = 0; i < 46; i++) {
-      const r = 1 + (i % 3), x = wrap(i * 97.3 + Math.sin(t + i) * 12 - this.cx * s * 0.6, w), y = wrap(i * 53.7 + t * (22 + (i % 5) * 9) + this.cy * s * 0.6, h);
+      const r = 1 + (i % 3), x = wrap(i * 97.3 + Math.sin(t + i) * 12 - this.cx * s * 0.6, w), y = wrap(i * 53.7 + t * (lava ? -1 : 1) * (22 + (i % 5) * 9) + this.cy * s * 0.6, h);
       g.moveTo(x + r, y); g.arc(x, y, r, 0, 7);
     }
     g.fill();
   }
-  private water({ x0, x1, y }: { x0: number; x1: number; y: number }) {
-    const { g } = this, t = this.calm.matches ? 0 : this.t;
+  private water({ x0, x1, y, floor = y - 5.2 }: Water) {
+    const { g } = this, [top, mid, deep] = this.look.water, t = this.calm.matches ? 0 : this.t;
     const wave = (lift: number, phase: number, fill: string) => {
-      g.fillStyle = fill; g.beginPath(); g.moveTo(x0, y - 5.2);
+      g.fillStyle = fill; g.beginPath(); g.moveTo(x0, floor);
       for (let x = x0; x <= x1; x += 0.5) g.lineTo(x, y + lift + Math.sin(x * 1.1 + t * 2 + phase) * 0.14);
-      g.lineTo(x1, y - 5.2); g.fill();
+      g.lineTo(x1, floor); g.fill();
     };
-    wave(0.25, 1.5, '#8fdcd8'); wave(0, 0, '#2f93a6'); wave(-1.6, 3, '#22788f');
+    wave(0.25, 1.5, top); wave(0, 0, mid); wave(-1.6, 3, deep);
   }
   private flag() {
     const { g } = this, { x0, x1, y } = this.level.cup, x = (x0 + x1) / 2, t = this.calm.matches ? 0 : this.t;
@@ -238,8 +285,9 @@ export class Scene {
   private disc(x: number, y: number, r: number, fill: string, line: string) {
     const { g } = this; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = line; g.lineWidth = 0.12; g.stroke();
   }
-  private rival({ name, color, world: { x, y } }: Rival) {
-    const { g } = this;
+  private rival({ name, color, world }: Rival) {
+    const { g } = this, { x, y } = world;
+    this.mood(world);
     this.disc(x, y, PHYS.r * 1.04, color, this.look.earth);
     g.save(); g.translate(x, y); g.rotate(-x / PHYS.r);
     g.strokeStyle = '#fffdf6'; g.lineWidth = 0.17; g.beginPath(); g.moveTo(-0.34, 0); g.lineTo(0.34, 0); g.stroke();
@@ -249,16 +297,26 @@ export class Scene {
     g.lineWidth = 0.22; g.strokeStyle = this.look.earth; g.strokeText(name, 0, 0); g.fillStyle = color; g.fillText(name, 0, 0);
     g.restore();
   }
-  private ball(dt: number, w: World) {
+  /** Shows a Float or Heavy ball for what it is. */
+  private mood(w: World) {
+    const { g } = this, flap = this.calm.matches ? 0 : Math.sin(this.t * 14) * 0.25;
+    if (w.floating) for (const s of [-1, 1]) {
+      g.fillStyle = '#fff'; g.strokeStyle = this.look.earth; g.lineWidth = 0.1;
+      g.beginPath(); g.moveTo(w.x + s * 0.4, w.y); g.quadraticCurveTo(w.x + s * 1, w.y + 1 + flap, w.x + s * 1.5, w.y + 0.5 + flap); g.quadraticCurveTo(w.x + s * 1.1, w.y - 0.1, w.x + s * 0.4, w.y); g.fill(); g.stroke();
+    }
+    if (w.heavy) this.disc(w.x, w.y, PHYS.r * 1.45, '#6d5a8f', this.look.earth);
+  }
+  private ball(dt: number, w: World, glow: View['glow']) {
     const { g } = this;
     if (w.state === 'move') this.spin -= (w.vx * dt) / PHYS.r;
-    if (w.armed) {
+    this.mood(w);
+    if (glow) {
       g.globalAlpha = 0.45 + Math.sin(this.t * 7) * 0.15; g.fillStyle = '#ffb52e';
       g.beginPath(); g.arc(w.x, w.y, PHYS.r * 1.7, 0, 7); g.fill(); g.globalAlpha = 1;
     }
     this.disc(w.x, w.y, PHYS.r * 1.04, '#fffdf6', this.look.earth);
     g.save(); g.translate(w.x, w.y); g.rotate(this.spin);
-    g.strokeStyle = w.armed === 'sticky' ? '#ffb52e' : '#e2376f'; g.lineWidth = 0.17; g.beginPath(); g.moveTo(-0.38, 0); g.lineTo(0.38, 0); g.stroke();
+    g.strokeStyle = glow === 'sticky' ? '#ffb52e' : '#e2376f'; g.lineWidth = 0.17; g.beginPath(); g.moveTo(-0.38, 0); g.lineTo(0.38, 0); g.stroke();
     g.restore();
   }
   /** Stands behind the ball and swings back with the drag. */
@@ -273,11 +331,33 @@ export class Scene {
   private aim(w: World, a: NonNullable<View['aim']>) {
     const { g } = this;
     g.globalAlpha = a.ready ? 1 : 0.35;
-    a.pts.forEach(([x, y], i) => this.disc(x, y, 0.32 - i * 0.012, '#fff', this.look.earth));
+    a.pts.forEach(([x, y], i) => this.disc(x, y, Math.max(0.1, 0.32 - i * 0.012), '#fff', this.look.earth));
     // Power ring around the ball
     g.lineWidth = 0.32; g.strokeStyle = '#47234166'; g.beginPath(); g.arc(w.x, w.y, 1.25, 0, 6.2832); g.stroke();
     g.strokeStyle = a.power > 0.85 ? '#e2376f' : a.power > 0.5 ? '#ffb52e' : '#fff';
     g.beginPath(); g.arc(w.x, w.y, 1.25, Math.PI / 2, Math.PI / 2 - a.power * 6.2832, true); g.stroke();
     g.globalAlpha = 1;
   }
+}
+
+/** A small map of a course for its card. */
+export function drawMap(canvas: HTMLCanvasElement, level: Level) {
+  const g = canvas.getContext('2d')!, look = LOOKS[level.look], { width: w, height: h } = canvas, { x0, x1 } = level.bounds;
+  const ys = level.route.map(([, y]) => y), mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const s = Math.min(w / (x1 - x0), h / (Math.max(...ys) - Math.min(...ys) + 18));
+  const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, look.sky[0]); sky.addColorStop(1, look.sky[1]);
+  g.fillStyle = sky; g.fillRect(0, 0, w, h);
+  g.setTransform(s, 0, 0, -s, w / 2 - ((x0 + x1) / 2) * s, h / 2 + (mid + 2) * s);
+  g.fillStyle = look.water[1];
+  for (const q of level.water) g.fillRect(q.x0, q.y - 5, q.x1 - q.x0, 5);
+  for (const { points } of level.solids) { g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = look.earth; g.fill(); }
+  for (const { points, mats } of level.solids) points.forEach(([x, y], i) => {
+    if (!mats[i]) return;
+    const [bx, by] = points[(i + 1) % points.length];
+    g.strokeStyle = look.turf[mats[i]][1]; g.lineWidth = 3 / s; g.beginPath(); g.moveTo(x, y); g.lineTo(bx, by); g.stroke();
+  });
+  const fx = (level.cup.x0 + level.cup.x1) / 2, fy = level.cup.y, u = 5 / s;
+  g.strokeStyle = '#fff'; g.lineWidth = 2.5 / s; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx, fy + u * 3.6); g.stroke();
+  g.fillStyle = '#e2376f'; g.beginPath(); g.moveTo(fx, fy + u * 3.6); g.lineTo(fx + u * 2, fy + u * 2.8); g.lineTo(fx, fy + u * 2); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(level.tee[0], level.tee[1] + u * 0.7, u * 0.8, 0, 7); g.fill();
 }

@@ -3,11 +3,12 @@ import './style.css';
 import { clock, loadBest, preview, Replay, Run, saveBest, type Best } from './game/run';
 import { Race } from './game/race';
 import type { Skill } from './game/bot';
-import { buy, loadWallet, MAX, price, racePrize, RECHARGE, rechargeTicks, saveWallet, soloPrize } from './game/wallet';
+import { buy, carry, kitOf, levelOf, loadWallet, MAX, price, racePrize, rechargeAt, saveWallet, soloPrize, unlock as unlockPower, UNLOCK, type Track, type Wallet } from './game/wallet';
 import { levels, progress } from './sim/level';
-import { HZ, type Action, type Power } from './sim/world';
+import { HZ, POWERS, type Action, type Power } from './sim/world';
 import { DEAD, dragToShot, FULL } from './view/aim';
-import { Scene } from './view/scene';
+import { INFO, secs } from './view/powers';
+import { drawMap, Scene } from './view/scene';
 import { beep, chime, play, sound, unlock } from './view/sound';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,7 +26,6 @@ type Mode = 'solo' | Skill;
 const MODES: [Mode, string][] = [['solo', 'Solo'], ['easy', 'Easy bots'], ['medium', 'Medium'], ['hard', 'Hard']];
 let mode: Mode = (() => { try { return MODES.find(([m]) => m === store?.getItem('golf-race:mode'))?.[0]; } catch { return undefined; } })() ?? 'easy';
 let race: Race | null = null;
-const POWERS = ['sticky', 'rocket'] as const;
 let wallet = loadWallet(store);
 /** Power-ups to use on the next shot. */
 const queue = new Set<Power>();
@@ -48,16 +48,17 @@ function pick(m: Mode) {
   restart();
 }
 function restart(go = false) {
-  const recharge = rechargeTicks(wallet);
+  const kit = kitOf(wallet);
   if (!(waiting && go)) queue.clear(); // tapping Start race keeps what you queued
-  $('shop').hidden = true;
-  run = new Run(level, recharge);
-  race = mode === 'solo' ? null : new Race(level, mode, Math.floor(Math.random() * 1e9), recharge);
+  $('shop').hidden = $('picker').hidden = true;
+  drawPowers();
+  run = new Run(level, kit);
+  race = mode === 'solo' ? null : new Race(level, mode, Math.floor(Math.random() * 1e9), kit);
   waiting = !!race && !go;
-  ghost = race ? null : best && new Replay(level, best.inputs, best.recharge);
+  ghost = race ? null : best && new Replay(level, best.inputs, best.kit);
   drag = null; finished = false; acc = 0; noteUntil = 0;
   $('finish').hidden = true;
-  for (const b of $('courses').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.id === level.id));
+  $('course-name').textContent = level.name;
   for (const b of $('modes').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.id === mode));
   lastCount = 4;
   scene.reset(me());
@@ -70,21 +71,22 @@ function arm(p: Power) {
   unlock();
   const w = me();
   if (finished) return;
-  if (p === 'rocket' && w.state === 'move' && !w.cooling('rocket')) { fireRocket(); return; }
-  if (queue.delete(p)) { if (p === 'sticky' && w.armed === 'sticky') act({ k: 'arm', p }); return; }
+  if (p === 'blast') { blast(); return; }
+  if (p === 'rocket' && w.state === 'move' && !w.cooling('rocket')) { act({ k: 'arm', p }); act({ k: 'boost' }); return; }
+  if (queue.delete(p)) return;
   queue.add(p);
-  note(w.cooling(p) ? `${p === 'sticky' ? 'Sticky' : 'Rocket'} queued: used once it recharges` : p === 'sticky' ? 'Next shot sticks where it lands' : 'Rocket fires with your next shot');
+  note(w.cooling(p) ? `${INFO[p].name} queued: used once it recharges` : INFO[p].queued);
 }
-const rocketReady = () => queue.has('rocket') && !me().cooling('rocket') && !me().onGreen;
-function fireRocket() {
-  // Arming Rocket would replace a Sticky waiting for the next shot; armSticky puts it back
-  act({ k: 'arm', p: 'rocket' }); act({ k: 'boost' });
-}
-/** Keeps a queued Sticky armed as soon as it's charged. */
-function armSticky() {
+/** Blast goes off at once. Alone and at rest it would do nothing, so it's kept for later. */
+function blast() {
   const w = me();
-  if (queue.has('sticky') && w.armed !== 'sticky' && !w.cooling('sticky') && (!race || race.going)) act({ k: 'arm', p: 'sticky' });
+  if (waiting || (race && !race.going)) note('Wait for GO!', 900);
+  else if (w.cooling('blast')) note('Blast is recharging', 900);
+  else if (!race && w.state === 'rest') note('Blast pops you up while you are moving');
+  else act({ k: 'blast' });
 }
+/** Queued power-ups that are charged, so the next shot will use them. */
+const usable = () => [...queue].filter((p) => !me().cooling(p));
 
 canvas.addEventListener('pointerdown', (e) => {
   unlock();
@@ -101,26 +103,51 @@ canvas.addEventListener('pointerup', (e) => {
   const s = shotFrom(e.clientX, e.clientY); drag = null;
   if (!s) return;
   if (race && !race.going) { note('Wait for GO!', 900); return; }
-  const putt = s.action.k === 'putt', rocket = !putt && rocketReady();
-  armSticky();
-  const sticky = me().armed === 'sticky';
-  if (!act(s.action) || putt) return;
-  if (sticky) queue.delete('sticky');
-  if (rocket) { queue.delete('rocket'); fireRocket(); }
+  if (!act(s.action) || s.action.k !== 'shot') return;
+  for (const p of s.action.with ?? []) queue.delete(p);
 });
 canvas.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) drag = null; });
-const shotFrom = (x: number, y: number) => drag && dragToShot(x - drag.x0, y - drag.y0, me().onGreen, Math.min(FULL, Math.min(innerWidth, innerHeight) * 0.42));
+function shotFrom(x: number, y: number) {
+  const s = drag && dragToShot(x - drag.x0, y - drag.y0, me().onGreen, Math.min(FULL, Math.min(innerWidth, innerHeight) * 0.42)), use = usable();
+  if (s && s.action.k === 'shot' && use.length) s.action = { ...s.action, with: use };
+  return s;
+}
 
-$('sticky').onclick = () => arm('sticky');
-$('rocket').onclick = () => arm('rocket');
+function icon(p: Power) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.innerHTML = INFO[p].icon; // our own constants
+  return svg;
+}
+/** One button for each power-up being carried. */
+function drawPowers() {
+  $('powers').replaceChildren(...wallet.carried.map((p) => {
+    const b = document.createElement('button'), left = document.createElement('b');
+    b.id = p; b.className = 'power'; b.style.setProperty('--c', INFO[p].color); b.onclick = () => arm(p);
+    left.id = `${p}-s`;
+    b.append(icon(p), INFO[p].name, left);
+    return b;
+  }));
+}
 $('again').onclick = $('start').onclick = () => { unlock(); restart(true); };
 $('restart').onclick = () => { unlock(); restart(); };
 $('sound').onclick = () => { sound.on = !sound.on; unlock(); $('sound').setAttribute('aria-pressed', String(sound.on)); };
-for (const l of levels) {
-  const b = document.createElement('button');
-  b.textContent = l.name; b.dataset.id = l.id; b.onclick = () => { unlock(); choose(l.id); };
-  $('courses').append(b);
+/** What makes each course different, shown on its card. */
+const ABOUT: Record<string, string> = {
+  'orchard-1': 'Over the top or through the tunnel', 'frost-1': 'Climb the icy ledges', 'canyon-1': 'Big gaps and a tall wall', 'ember-1': 'Race down past the lava', 'moon-1': 'Half gravity, huge jumps',
+};
+function drawPicker() {
+  $('courses').replaceChildren(...levels.map((l) => {
+    const b = document.createElement('button'), map = document.createElement('canvas'), name = document.createElement('strong'), about = document.createElement('span'), time = document.createElement('span');
+    const b0 = l === level ? best : loadBest(store, l);
+    map.width = 340; map.height = 150; drawMap(map, l);
+    name.textContent = l.name; about.textContent = ABOUT[l.id] ?? ''; time.textContent = b0 ? `Solo best ${clock(b0.ticks)}` : 'No solo time yet';
+    b.dataset.id = l.id; b.setAttribute('aria-pressed', String(l === level)); b.onclick = () => { unlock(); choose(l.id); };
+    b.append(map, name, about, time);
+    return b;
+  }));
 }
+$('course').onclick = () => { unlock(); drawPicker(); $('picker').hidden = false; $('picker-close').focus({ preventScroll: true }); };
+$('picker-close').onclick = () => { $('picker').hidden = true; };
 for (const [m, label] of MODES) {
   const b = document.createElement('button');
   b.textContent = label; b.dataset.id = m; b.onclick = () => { unlock(); pick(m); };
@@ -129,17 +156,13 @@ for (const [m, label] of MODES) {
 for (const b of document.querySelectorAll<HTMLElement>('.open-shop')) b.onclick = () => { unlock(); drawShop(); $('shop').hidden = false; $('close').focus({ preventScroll: true }); };
 // Before a run starts, set it up again so the upgrade counts straight away
 $('close').onclick = () => { $('shop').hidden = true; if (!finished) restart(); };
-for (const p of POWERS) $(`buy-${p}`).onclick = () => {
-  const w = buy(wallet, p);
-  if (w) { wallet = w; saveWallet(store, w); chime(); drawShop(); }
-};
 $('next').onclick = () => { unlock(); choose(levels[(levels.indexOf(level) + 1) % levels.length].id); };
 addEventListener('keydown', (e) => {
-  if (e.repeat || !$('shop').hidden) return;
+  if (e.repeat || !$('shop').hidden || !$('picker').hidden) return;
   if (e.key === 'r') restart();
   if (e.key === 'Enter' && waiting && document.activeElement?.tagName !== 'BUTTON') restart(true);
-  if (e.key === '1') arm('sticky');
-  if (e.key === '2') arm('rocket');
+  const p = wallet.carried[Number(e.key) - 1];
+  if (p) arm(p);
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -150,17 +173,45 @@ function earn(n: number) {
   showCoins();
 }
 function showCoins() { for (const n of document.querySelectorAll('.coins')) n.textContent = String(wallet.coins); }
+/** Makes a purchase or a swap, if it's allowed. */
+function change(w: Wallet | null, bought = true) {
+  if (!w) return;
+  wallet = w; saveWallet(store, w);
+  drawPowers(); // the buttons must always match what's carried
+  for (const p of queue) if (!w.carried.includes(p)) queue.delete(p);
+  if (bought) chime();
+  const list = $('shop-list'), top = list.scrollTop, at = document.activeElement?.id;
+  drawShop();
+  list.scrollTop = top; if (at) document.getElementById(at)?.focus({ preventScroll: true });
+}
 function drawShop() {
   showCoins();
-  for (const p of POWERS) {
-    const lv = wallet.levels[p], cost = price(wallet, p), b = $<HTMLButtonElement>(`buy-${p}`);
-    $(`lv-${p}`).textContent = lv === MAX ? 'Top level' : `Level ${lv} of ${MAX}`;
-    $(`gain-${p}`).textContent = cost === null ? `Recharges in ${RECHARGE[p][lv - 1]} s` : `Recharge ${RECHARGE[p][lv - 1]} s, next ${RECHARGE[p][lv]} s`;
-    b.textContent = cost === null ? 'Done' : String(cost);
-    b.classList.toggle('coin', cost !== null);
-    b.disabled = cost === null || cost > wallet.coins;
-    b.setAttribute('aria-label', cost === null ? `${p} is at the top level` : `Upgrade ${p} for ${cost} coins`);
-  }
+  const el = (tag: string, cls: string, text = '') => { const n = document.createElement(tag); n.className = cls; n.textContent = text; return n; };
+  $('shop-list').replaceChildren(...POWERS.map((p) => {
+    const { name, what, strength } = INFO[p], li = el('li', ''), words = el('div', 'words'), owned = wallet.owned.includes(p);
+    const badge = el('span', 'badge'); badge.style.background = INFO[p].color; badge.append(icon(p));
+    words.append(el('strong', '', name), el('span', '', what));
+    li.append(badge, words);
+    if (!owned) {
+      const b = el('button', 'buy coin', String(UNLOCK[p])) as HTMLButtonElement;
+      b.id = `unlock-${p}`; b.disabled = wallet.coins < UNLOCK[p]; b.setAttribute('aria-label', `Unlock ${name} for ${UNLOCK[p]} coins`); b.onclick = () => change(unlockPower(wallet, p));
+      li.append(b);
+      return li;
+    }
+    const on = wallet.carried.includes(p), use = el('button', 'carry', on ? 'Carrying' : 'Carry') as HTMLButtonElement;
+    use.id = `carry-${p}`; use.setAttribute('aria-pressed', String(on)); use.setAttribute('aria-label', `Carry ${name}`); use.onclick = () => change(carry(wallet, p), false);
+    const tracks = el('div', 'tracks');
+    for (const t of ['recharge', 'strength'] as Track[]) {
+      const lv = levelOf(wallet, p, t), cost = price(wallet, p, t), b = el('button', 'buy') as HTMLButtonElement;
+      const show = (n: number) => (t === 'recharge' ? `Recharge ${secs(rechargeAt(p, n))}` : strength(n));
+      const next = t === 'recharge' ? secs(rechargeAt(p, lv + 1)) : strength(Math.min(MAX, lv + 1)).split(' ').at(-1)!;
+      b.append(el('span', '', cost === null ? show(lv) : `${show(lv)} \u2192 ${next}`), el('em', cost === null ? '' : 'coin', cost === null ? 'Top level' : String(cost)));
+      b.id = `buy-${p}-${t}`; b.disabled = cost === null || cost > wallet.coins; b.onclick = () => change(buy(wallet, p, t));
+      tracks.append(b);
+    }
+    li.append(use, tracks);
+    return li;
+  }));
 }
 const PLACE = ['1st', '2nd', '3rd', '4th'];
 let lastCount = 4;
@@ -196,7 +247,7 @@ function finish() {
   $('solo-result').hidden = false; $('standings').hidden = true; $('again').textContent = 'Go again';
   const { tick, shots } = run.world, old = best;
   const isBest = !old || tick < old.ticks;
-  if (isBest) { best = { ticks: tick, shots, inputs: run.inputs, recharge: { ...run.world.recharge } }; saveBest(store, level, best); }
+  if (isBest) { best = { ticks: tick, shots, inputs: run.inputs, kit: run.world.kit }; saveBest(store, level, best); }
   earn(soloPrize(isBest));
   $('f-title').textContent = !old ? 'In the hole!' : isBest ? 'New best!' : 'In the hole!';
   $('next').textContent = `Play ${levels[(levels.indexOf(level) + 1) % levels.length].name}`;
@@ -233,11 +284,11 @@ function hud(now: number) {
   $('rivals').hidden = !race;
   if (race && finished) showStandings(race);
   $('them').hidden = !ghost; if (ghost) $('them').style.left = at(ghost.world);
-  for (const p of ['sticky', 'rocket'] as const) {
+  for (const p of wallet.carried) {
     const b = $<HTMLButtonElement>(p);
     const left = w.cooling(p);
-    b.classList.toggle('cooling', left > 0); b.style.setProperty('--left', String(left / w.recharge[p]));
-    set(`${p}-s`, left ? String(Math.ceil(left / HZ)) : ''); b.classList.toggle('live', p === 'rocket' && !left && w.state === 'move'); b.setAttribute('aria-pressed', String(queue.has(p)));
+    b.classList.toggle('cooling', left > 0); b.style.setProperty('--left', String(left / w.kit[p].recharge));
+    set(`${p}-s`, left ? String(Math.ceil(left / HZ)) : ''); b.classList.toggle('live', (p === 'rocket' || p === 'blast') && !left && w.state === 'move'); b.setAttribute('aria-pressed', String(queue.has(p)));
   }
   const tip = now < noteUntil ? null
     : w.onGreen && w.state === 'rest' && !drag ? 'Putter: drag sideways, then let go'
@@ -270,12 +321,12 @@ function frame(now: number) {
     for (const e of run.world.fx.splice(0)) { scene.react(e); play(e); }
     if (run.world.state === 'done') finish();
   }
-  armSticky();
   if (drag && !me().ready) { drag = null; note('You got knocked!', 1100); }
   const s = drag && shotFrom(drag.x, drag.y);
   scene.draw(dt, me(), ghost?.world ?? null, race?.racers.slice(1) ?? [], {
-    aim: s && !finished ? { pts: preview(me(), s.action, rocketReady()), power: s.power, ready: me().ready } : null,
+    aim: s && !finished ? { pts: preview(me(), s.action), power: s.power, ready: me().ready } : null,
     look: s?.look ?? 0,
+    glow: queue.has('sticky') ? 'sticky' : queue.size ? 'other' : null,
   });
   if (ghost) ghost.world.fx.length = 0;
   hud(now);

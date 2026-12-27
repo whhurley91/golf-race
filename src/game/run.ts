@@ -1,13 +1,11 @@
 import type { Level } from '../sim/level';
-import { HZ, PHYS, World, type Action, type Input, type Power } from '../sim/world';
-
-type Recharge = Record<Power, number>;
+import { BASIC, HZ, PHYS, World, type Action, type Input, type Kit } from '../sim/world';
 
 /** One attempt. Everything that happened can be rebuilt from `inputs`. */
 export class Run {
   readonly world: World;
   readonly inputs: Input[] = [];
-  constructor(level: Level, recharge?: Recharge) { this.world = new World(level, level.tee, recharge); }
+  constructor(level: Level, kit?: Kit) { this.world = new World(level, level.tee, kit); }
   get started() { return this.world.shots > 0; }
   act(a: Action): boolean {
     const t = this.world.tick;
@@ -23,7 +21,7 @@ export class Run {
 export class Replay {
   readonly world: World;
   private i = 0;
-  constructor(level: Level, private inputs: readonly Input[], recharge?: Recharge) { this.world = new World(level, level.tee, recharge); }
+  constructor(level: Level, private inputs: readonly Input[], kit?: Kit) { this.world = new World(level, level.tee, kit); }
   step() {
     while (this.i < this.inputs.length && this.inputs[this.i].t <= this.world.tick) this.world.apply(this.inputs[this.i++]);
     this.world.step();
@@ -37,8 +35,8 @@ export const clock = (ticks: number) => {
   return `${Math.floor(c / 6000)}:${String(s).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}`;
 };
 
-/** `recharge` is missing from runs saved before upgrades existed. */
-export interface Best { ticks: number; shots: number; inputs: Input[]; recharge?: Recharge }
+/** `kit` is what the power-ups could do at the time, so the ghost plays out the same after an upgrade. */
+export interface Best { ticks: number; shots: number; inputs: Input[]; kit?: Kit }
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const key = (l: Level) => `golf-race:best:${l.id}`;
 // If the course or physics change, an old ghost would play out differently, so its save is dropped.
@@ -52,19 +50,20 @@ export function loadBest(store: Store | undefined, level: Level): Best | null {
   try {
     const d = JSON.parse(store?.getItem(key(level)) ?? 'null');
     if (!d || d.stamp !== stamp(level) || !Array.isArray(d.inputs) || !(d.ticks > 0)) return null;
+    // Older saves hold only recharge times, or nothing
+    const kit: Kit | undefined = d.kit ?? (d.recharge && { ...BASIC, sticky: { recharge: d.recharge.sticky, strength: 1 }, rocket: { recharge: d.recharge.rocket, strength: 1 } });
     // Trust a save only if replaying it really gives that time.
-    const r = new Replay(level, d.inputs, d.recharge);
+    const r = new Replay(level, d.inputs, kit);
     while (r.world.state !== 'done' && r.world.tick <= Math.min(d.ticks, HZ * 1800)) r.step();
     if (r.world.state !== 'done' || r.world.tick !== d.ticks) return null;
-    return { ticks: d.ticks, shots: r.world.shots, inputs: d.inputs, ...(d.recharge && { recharge: d.recharge }) };
+    return { ticks: d.ticks, shots: r.world.shots, inputs: d.inputs, ...(kit && { kit }) };
   } catch { return null; }
 }
 
 /** The dotted aiming line: the real physics from the ball's position up to its first contact. */
-export function preview(from: World, a: Action, rocket = false, ticks = 170): [number, number][] {
+export function preview(from: World, a: Action, ticks = 170): [number, number][] {
   const w = from.copy(), putt = a.k === 'putt', { cup } = from.level;
   if (!w.apply(a)) return [];
-  if (rocket && !putt) { w.apply({ k: 'arm', p: 'rocket' }); w.apply({ k: 'boost' }); }
   const pts: [number, number][] = [];
   for (let i = 1; i <= ticks; i++) {
     w.step();

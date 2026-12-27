@@ -26,6 +26,19 @@ console.log(engine, { done, shots: await page.textContent('#shots'), time: await
 await page.reload();
 await page.waitForTimeout(300);
 const ghost = await page.evaluate(() => !document.getElementById('them').hidden);
+// Swapping power-ups and courses keeps the game running
+await page.click('#store'); await page.click('#carry-sticky'); await page.click('#close');
+await page.click('#store'); await page.click('#carry-sticky'); await page.click('#close');
+const buttons = await page.locator('.power').count(), played = [];
+for (const id of ['frost-1', 'canyon-1', 'ember-1', 'moon-1', 'orchard-1']) {
+  await page.click('#course'); await page.click(`#courses [data-id=${id}]`);
+  await settled();
+  await page.mouse.move(420, 190); await page.mouse.down(); await page.mouse.move(360, 250); await page.mouse.up();
+  await page.waitForTimeout(250);
+  if ((await page.textContent('#shots')) === '1 shot') played.push(id);
+  await page.click('#restart');
+}
+console.log(engine, { buttons, played });
 // A bot race has to start from a real tap, and take a shot after GO
 await page.reload();
 await page.click('#modes [data-id=easy]');
@@ -35,5 +48,6 @@ await page.mouse.move(420, 190); await page.mouse.down(); await page.mouse.move(
 await page.waitForTimeout(300);
 const raced = (await page.textContent('#shots')) === '1 shot';
 console.log(engine, { raced, ghost });
+console.log(engine, { errors });
 await browser.close();
-if (!raced || !ghost || !done || errors.length) process.exit(1);
+if (buttons !== 2 || played.length !== 5 || !raced || !ghost || !done || errors.length) process.exit(1);

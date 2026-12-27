@@ -1,5 +1,5 @@
 import { progress, type Level } from '../sim/level';
-import { HZ, World, type Action } from '../sim/world';
+import { HZ, World, type Action, type Power } from '../sim/world';
 
 export type Skill = 'easy' | 'medium' | 'hard';
 /** angle: aiming error in degrees. power: error as a share. wait: seconds before hitting, on top of planning. */
@@ -8,8 +8,10 @@ const SKILL: Record<Skill, { angle: number; power: number; wait: number }> = {
   medium: { angle: 4, power: 0.06, wait: 1.3 },
   hard: { angle: 1.8, power: 0.025, wait: 0.3 },
 };
-interface Plan { a: Action; sticky?: boolean; boostAt?: number; value: number }
+interface Plan { a: Action; use?: Power; boostAt?: number; value: number }
 const TRIES = 110, SHORTLIST = 6, RECHECKS = 3;
+
+const withPower = (a: Action, use?: Power): Action => (a.k === 'shot' && use ? { ...a, with: [use] } : a);
 
 /** Plays one ball by the same rules as a person. It tries out a few shots per tick, so planning never stalls a frame. */
 export class Bot {
@@ -22,7 +24,7 @@ export class Bot {
   private seed: number;
   private skill: { angle: number; power: number; wait: number };
 
-  constructor(private level: Level, readonly world: World, skill: Skill, seed: number, handicap = 1) {
+  constructor(private level: Level, readonly world: World, skill: Skill, seed: number, handicap = 1, readonly favourite: Power = 'sticky') {
     const s = SKILL[skill];
     this.skill = { angle: s.angle * handicap, power: s.power * handicap, wait: s.wait * handicap };
     this.seed = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
@@ -48,8 +50,7 @@ export class Bot {
     }
     if (w.tick < this.hitAt || !w.ready) return;
     const best = this.plans.slice(0, SHORTLIST).reduce((p, q) => (q.value > p.value ? q : p));
-    if (best.sticky && w.armed !== 'sticky') w.apply({ k: 'arm', p: 'sticky' });
-    if (w.apply(this.mishit(best.a))) this.boostAt = best.boostAt ? w.tick + best.boostAt : -1;
+    if (w.apply(withPower(this.mishit(best.a), best.use))) this.boostAt = best.boostAt ? w.tick + best.boostAt : -1;
     this.plans = []; this.checks = 0; this.hitAt = -1;
   }
 
@@ -66,7 +67,8 @@ export class Bot {
     const angle = 0.12 + this.rnd() * 2.9, v = 10 + this.rnd() * 24, extra = this.rnd();
     const p: Plan = { a: { k: 'shot', vx: Math.cos(angle) * v, vy: Math.sin(angle) * v }, value: 0 };
     if (extra < 0.15 && !w.cooling('rocket')) p.boostAt = 40 + Math.floor(this.rnd() * 200);
-    else if (extra < 0.25 && !w.cooling('sticky')) p.sticky = true;
+    else if (extra < 0.25 && !w.cooling('sticky')) p.use = 'sticky';
+    else if (extra < 0.45 && this.favourite !== 'blast' && !w.cooling(this.favourite)) p.use = this.favourite;
     return this.rate(p);
   }
   private rate(p: Plan) {
@@ -79,9 +81,8 @@ export class Bot {
   }
   private roll(p: Plan) {
     const w = this.world.copy();
-    if (p.sticky) w.apply({ k: 'arm', p: 'sticky' });
-    w.apply(p.a);
-    while (w.state === 'move' && w.tick < HZ * 8) {
+    w.apply(withPower(p.a, p.use));
+    while (w.state === 'move' && w.tick < HZ * 12) {
       if (w.tick === p.boostAt) { w.apply({ k: 'arm', p: 'rocket' }); w.apply({ k: 'boost' }); }
       w.step();
     }
