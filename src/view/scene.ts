@@ -20,6 +20,7 @@ const LOOKS: Record<Level['look'], Look> = {
   },
 };
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; g: number }
+interface Rival { name: string; color: string; world: World }
 export interface View { aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
 
 export class Scene {
@@ -61,7 +62,7 @@ export class Scene {
   }
   reset(w: World) { this.bits = []; this.trail = []; this.cx = w.x + 8; this.cy = w.y + 5; this.shake = 0; this.zoom = 1; }
 
-  react(e: Fx) {
+  react(e: Fx, mine = true) {
     const burst = (n: number, colors: string[], sp: number, g = 25, up = 0.5) => {
       for (let i = 0; i < n; i++) {
         const a = Math.random() * 6.283, v = sp * (0.3 + Math.random());
@@ -69,17 +70,18 @@ export class Scene {
         this.bits.push({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + sp * up, life: max, max, size: 0.12 + Math.random() * 0.22, color: colors[i % colors.length], g });
       }
     };
-    if (e.k === 'hit') { burst(8, ['#fff', '#a6cf4f'], 5); this.shake = e.v / 90; }
+    if (e.k === 'hit') { burst(8, ['#fff', '#a6cf4f'], 5); if (mine) this.shake = e.v / 90; }
     if (e.k === 'bounce' && e.v > 5) burst(5, ['#a6cf4f', '#fff3d6'], 4);
+    if (e.k === 'knock') { burst(12, ['#fff', '#ffe08a'], 7); this.shake = Math.max(this.shake, mine ? Math.min(0.5, e.v / 50) : 0); }
     if (e.k === 'sand') burst(16, ['#ffe9b8', '#ecc27a'], 6);
-    if (e.k === 'pad') { burst(14, ['#ff9fbd', '#fff'], 8); this.shake = 0.35; }
+    if (e.k === 'pad') { burst(14, ['#ff9fbd', '#fff'], 8); if (mine) this.shake = 0.35; }
     if (e.k === 'splash') burst(26, ['#c9f4f2', '#4fb3bf', '#fff'], 9, 30, 1);
     if (e.k === 'stick') burst(12, ['#ffb52e', '#ffe08a'], 5);
-    if (e.k === 'boost') { burst(24, ['#ff5a36', '#ffb52e', '#fff3d6'], 9, 0, 0); this.shake = 0.5; }
+    if (e.k === 'boost') { burst(24, ['#ff5a36', '#ffb52e', '#fff3d6'], 9, 0, 0); if (mine) this.shake = 0.5; }
     if (e.k === 'cup') burst(this.calm.matches ? 0 : 70, ['#e2376f', '#ffb52e', '#fff', '#a4f0a8', '#4fb3bf'], 15, 18, 1.1);
   }
 
-  draw(dt: number, w: World, ghost: World | null, v: View) {
+  draw(dt: number, w: World, ghost: World | null, rivals: Rival[], v: View) {
     const { g, level } = this; this.t += dt;
     // Camera: at least 27 units each way, wider while aiming hard
     const wantZoom = w.onGreen && w.state !== 'done' ? 0.8 : v.aim ? 1 + v.aim.power * 0.35 : 1;
@@ -120,6 +122,7 @@ export class Scene {
 
     if (ghost && ghost.state !== 'splash') { g.globalAlpha = 0.5; this.disc(ghost.x, ghost.y, PHYS.r, '#7a3f8f', '#fff'); g.globalAlpha = 1; }
 
+    for (const r of rivals) if (r.world.state !== 'done' && r.world.state !== 'splash') this.rival(r);
     if (w.state === 'move') { this.trail.push([w.x, w.y]); if (this.trail.length > 16) this.trail.shift(); } else this.trail.shift();
     this.trail.forEach(([x, y], i) => { g.globalAlpha = (i / 16) * 0.4; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, (i / 16) * PHYS.r * 0.9, 0, 7); g.fill(); });
     g.globalAlpha = 1;
@@ -234,6 +237,17 @@ export class Scene {
   }
   private disc(x: number, y: number, r: number, fill: string, line: string) {
     const { g } = this; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = line; g.lineWidth = 0.12; g.stroke();
+  }
+  private rival({ name, color, world: { x, y } }: Rival) {
+    const { g } = this;
+    this.disc(x, y, PHYS.r * 1.04, color, this.look.earth);
+    g.save(); g.translate(x, y); g.rotate(-x / PHYS.r);
+    g.strokeStyle = '#fffdf6'; g.lineWidth = 0.17; g.beginPath(); g.moveTo(-0.34, 0); g.lineTo(0.34, 0); g.stroke();
+    g.restore();
+    g.save(); g.translate(x, y + 1); g.scale(1, -1); // text is drawn y-down
+    g.font = "0.95px 'Lilita One', system-ui, sans-serif"; g.textAlign = 'center';
+    g.lineWidth = 0.22; g.strokeStyle = this.look.earth; g.strokeText(name, 0, 0); g.fillStyle = color; g.fillText(name, 0, 0);
+    g.restore();
   }
   private ball(dt: number, w: World) {
     const { g } = this;

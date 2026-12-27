@@ -1,12 +1,14 @@
-import type { Level, Material } from './level';
+import type { Level, Material, Pt } from './level';
 
 // Only + - * / and Math.sqrt are allowed here: those give the same bits on every device.
 export const HZ = 240;
 const DT = 1 / HZ;
 export const PHYS = {
-  version: 4, r: 0.5, gravity: 30, maxShot: 34, maxPutt: 18, maxSpeed: 60,
+  version: 5, r: 0.5, gravity: 30, maxShot: 34, maxPutt: 18, maxSpeed: 60,
   splashTicks: 192, restTicks: 24, restSpeed: 0.4, readyTicks: 72,
   padVx: 9, padVy: 34, boostVx: 17, boostVy: 13,
+  /** Slower contact than this doesn't move a resting ball. */
+  knockSpeed: 0.8, knockBounce: 0.9,
   /** Ticks to recharge after use. */
   cooldown: { sticky: 5 * HZ, rocket: 6 * HZ },
 };
@@ -29,7 +31,7 @@ export type Input =
   | { t: number; k: 'boost' };
 /** An input before it is stamped with its tick. */
 export type Action = Input extends infer I ? (I extends Input ? Omit<I, 't'> : never) : never;
-export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup'; x: number; y: number; v: number }
+export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup' | 'knock'; x: number; y: number; v: number }
 interface Edge { ax: number; ay: number; dx: number; dy: number; len2: number; mat: Material; x0: number; x1: number; y0: number; y1: number }
 
 const quant = (n: number) => Math.round(n * 256) / 256;
@@ -48,13 +50,15 @@ export class World {
   private readyAt = 0;
   private ground: { mat: Material; nx: number; ny: number } | null = null;
   private sticky = false;
+  /** Leaning on another ball, which counts as support when deciding whether it has stopped. */
+  private propped = false;
   private still = 0;
   private wait = 0;
   private safe: [number, number];
   private edges: Edge[];
 
-  constructor(readonly level: Level) {
-    [this.x, this.y] = level.tee;
+  constructor(readonly level: Level, start: Pt = level.tee) {
+    [this.x, this.y] = start;
     this.safe = [this.x, this.y];
     this.edges = level.solids.flatMap((s) => s.points.map(([ax, ay], i) => {
       const [bx, by] = s.points[(i + 1) % s.points.length];
@@ -143,8 +147,51 @@ export class World {
       this.emit('splash', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.sticky = false; return;
     }
     const s2 = this.vx * this.vx + this.vy * this.vy;
-    this.still = this.touching && s2 < PHYS.restSpeed * PHYS.restSpeed ? this.still + 1 : 0;
+    this.still = (this.touching || this.propped) && s2 < PHYS.restSpeed * PHYS.restSpeed ? this.still + 1 : 0;
     if (this.still >= PHYS.restTicks) this.settle();
+  }
+
+  /** Knocked by another ball: moving again, without a shot being counted. */
+  private wake() {
+    if (this.state !== 'rest') return;
+    this.safe = [this.x, this.y]; this.state = 'move'; this.still = 0;
+  }
+
+  /** Contact between balls. Call once per tick, after every ball has stepped. */
+  static collide(balls: readonly World[]) {
+    for (const b of balls) b.propped = false;
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], b = balls[j];
+      if ((a.state !== 'rest' && a.state !== 'move') || (b.state !== 'rest' && b.state !== 'move')) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, reach = 2 * PHYS.r;
+      if (d2 >= reach * reach) continue;
+      const d = Math.sqrt(d2);
+      let nx = d > 0 ? dx / d : 1;
+      const ny = d > 0 ? dy / d : 0, overlap = reach - d;
+      if (nx < 0.02 && nx > -0.02) nx = (i + j) % 2 ? 0.02 : -0.02; // never balance one on top of another
+      const push = (w: World, k: number) => { w.x += nx * k; w.y += ny * k; };
+      const hit = (w: World, k: number) => { w.vx += nx * k; w.vy += ny * k; };
+      const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      const ar = a.state === 'rest', br = b.state === 'rest';
+      if (ar && br) {
+        // Returned from water onto a ball that has since stopped there: ease them apart
+        if (overlap > 0.02) { a.wake(); b.wake(); hit(a, -1.5); hit(b, 1.5); }
+      } else if (closing > PHYS.knockSpeed) {
+        a.wake(); b.wake();
+        const k = closing * (1 + PHYS.knockBounce) / 2;
+        hit(a, -k); hit(b, k); push(a, -overlap / 2); push(b, overlap / 2);
+        if (closing > 2) a.fx.push({ k: 'knock', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, v: closing });
+      } else if (ar || br) {
+        // A gentle touch: the resting ball stays put
+        const m = ar ? b : a, side = ar ? 1 : -1;
+        push(m, side * overlap);
+        if (closing > 0) hit(m, side * closing);
+        m.propped = true;
+      } else {
+        push(a, -overlap / 2); push(b, overlap / 2);
+        if (closing > 0) { hit(a, -closing / 2); hit(b, closing / 2); }
+      }
+    }
   }
 
   private settle() {
