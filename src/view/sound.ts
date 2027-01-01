@@ -41,6 +41,7 @@ export function play(e: Fx, volume = 1) {
   if (e.k === 'boost') { noise(0.5, 0.5, 2400); tone(110, 520, 0.4, 0.15, 'sawtooth'); }
   if (e.k === 'float') tone(420, 1100, 0.35, 0.16, 'sine');
   if (e.k === 'heavy') tone(120, 50, 0.2, 0.4, 'triangle');
+  if (e.k === 'warp') { tone(300, 1100, 0.28, 0.22, 'sine'); }
   if (e.k === 'blast') { noise(0.45, 0.7, 700); tone(200, 45, 0.4, 0.4, 'triangle'); }
   if (e.k === 'cup') [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.28, 0.2, 'triangle', i * 0.09));
 }

@@ -1,4 +1,4 @@
-import type { Level, Material, Water } from '../sim/level';
+import { moverAt, type Level, type Material, type Mover, type Pt, type Solid, type Water, type Wind } from '../sim/level';
 import { PHYS, type Fx, type World } from '../sim/world';
 
 type Turf = Record<Material, [body: string, edge: string]>;
@@ -33,10 +33,22 @@ const LOOKS: Record<Level['look'], Look> = {
     earth: '#33385e', sky: ['#0d1030', '#262a63', '#5a4a94'], sun: '#8fc7f0', hills: ['#4a4f86', '#3b3f72', '#2d305c'], water: BLUE,
     turf: turf({ grass: ['#8d93bd', '#dfe3ff'], green: ['#2fa58a', '#8ff5d2'], sand: ['#b3a6c9', '#efe6ff'], rock: ['#474d7c', '#666da3'] }),
   },
+  sky: {
+    earth: '#4a5a78', sky: ['#4aa8e8', '#bfe8fa', '#fff3d9'], sun: '#fffbe3', hills: ['#a9d8ec', '#8cc7bd', '#6aa98a'], water: BLUE,
+    turf: turf({ grass: ['#4fa858', '#b4ec7a'], green: ['#2f9d68', '#8df0ae'], sand: ['#ecd39a', '#fff2cf'], rock: ['#5f7194', '#8296b8'] }),
+  },
+  factory: {
+    earth: '#3b3440', sky: ['#4f6d7a', '#c9b49a', '#f0c08a'], sun: '#ffe9b8', hills: ['#a3897a', '#7d6a68', '#5c4f58'], water: ['#8a7f9a', '#4a3f5a', '#2f2740'],
+    turf: turf({ grass: ['#c98b2e', '#ffd15c'], green: ['#3fae6a', '#a4f0a8'], sand: ['#a8917a', '#dcc7a8'], rock: ['#57505f', '#7c7488'] }),
+  },
+  jungle: {
+    earth: '#3a4a3c', sky: ['#1f6f78', '#8fd1a8', '#f3e8a8'], sun: '#fff6c9', hills: ['#6db58a', '#468f6c', '#2c6b55'], water: BLUE,
+    turf: turf({ grass: ['#3f8f45', '#9be05a'], green: ['#25a07a', '#8ff5cf'], sand: ['#d9bd7c', '#fbe7b0'], rock: ['#5f6f5c', '#8a9a80'] }),
+  },
 };
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; g: number }
 interface Rival { name: string; color: string; world: World }
-export interface View { /** Something is queued for the next shot. */ glow: 'sticky' | 'other' | null; aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
+export interface View { /** Course time in ticks, which places the movers. */ clock: number; /** Something is queued for the next shot. */ glow: 'sticky' | 'other' | null; aim: { pts: [number, number][]; power: number; ready: boolean } | null; look: number }
 
 export class Scene {
   private g: CanvasRenderingContext2D;
@@ -45,6 +57,8 @@ export class Scene {
   private paths: Path2D[] = []; private look!: Look; private edges = new Map<Material, Path2D[]>();
   private bits: Bit[] = [];
   private rings: { x: number; y: number; r: number; t: number }[] = [];
+  /** Fixed solids, then movers. */
+  private all: Solid[] = [];
   private trail: [number, number][] = [];
   private spin = 0; private shake = 0; private pulse = 0; private wasReady = true; private t = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -57,11 +71,12 @@ export class Scene {
   }
   setLevel(level: Level) {
     this.level = level; this.look = LOOKS[level.look]; this.edges.clear();
-    this.paths = level.solids.map((s) => {
+    const all = this.all = [...level.solids, ...(level.movers ?? [])];
+    this.paths = all.map((s) => {
       const p = new Path2D(); s.points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); return p;
     });
     for (const m of ['rock', 'grass', 'green', 'sand', 'ice', 'pad', 'rubber'] as Material[]) {
-      this.edges.set(m, level.solids.map((s) => {
+      this.edges.set(m, all.map((s) => {
         const p = new Path2D();
         s.points.forEach(([x, y], i) => {
           if ((s.mats[i] ?? 'rock') !== m) return;
@@ -97,6 +112,7 @@ export class Scene {
     if (e.k === 'float') burst(14, ['#8fd3f0', '#fff'], 4, -6, 0);
     if (e.k === 'heavy') burst(12, ['#b9a5d6', '#6d5a8f'], 5);
     if (e.k === 'blast') { this.rings.push({ x: e.x, y: e.y, r: e.v, t: 0 }); burst(22, ['#ff9fbd', '#fff', '#e2376f'], 12, 0, 0); this.shake = Math.max(this.shake, mine ? 0.5 : 0.25); }
+    if (e.k === 'warp') { burst(22, ['#c58bff', '#7ff0e0', '#fff'], 7, 0, 0); if (mine) this.trail = []; }
     if (e.k === 'cup') burst(this.calm.matches ? 0 : 70, ['#e2376f', '#ffb52e', '#fff', '#a4f0a8', '#4fb3bf'], 15, 18, 1.1);
   }
 
@@ -128,8 +144,11 @@ export class Scene {
     for (const [x, y, a] of level.signs) this.sign(x, y, a);
     this.flag();
     for (const q of level.water) this.water(q);
-    level.solids.forEach((_, i) => {
-      g.save(); g.clip(this.paths[i]);
+    this.all.forEach((_, i) => {
+      const m = level.movers?.[i - level.solids.length];
+      g.save();
+      if (m) { const [ox, oy] = moverAt(m, v.clock); this.rail(m); g.translate(ox, oy); }
+      g.clip(this.paths[i]);
       g.fillStyle = this.look.earth; g.fill(this.paths[i]);
       for (const [m, ps] of this.edges) {
         g.strokeStyle = this.look.turf[m][0]; g.lineWidth = m === 'rock' ? 0.9 : m === 'sand' ? 3 : 2.1; g.stroke(ps[i]);
@@ -138,6 +157,8 @@ export class Scene {
       g.restore();
     });
     this.padArrows();
+    for (const q of level.wind ?? []) this.wind(q);
+    for (const p of level.portals ?? []) { this.portal(p.from, p.r, '#8a3ffc', '#d9b3ff', 1); this.portal(p.to, p.r * 0.8, '#159f95', '#9ff5e8', -1); }
 
     if (ghost && ghost.state !== 'splash') { g.globalAlpha = 0.5; this.disc(ghost.x, ghost.y, PHYS.r, '#7a3f8f', '#fff'); g.globalAlpha = 1; }
 
@@ -185,7 +206,7 @@ export class Scene {
       g.fillStyle = color; g.beginPath(); g.moveTo(0, h);
       for (let x = 0; x <= w + 8; x += 8) g.lineTo(x, at(x));
       g.lineTo(w, h); g.fill();
-      if (!n || this.level.look === 'moon' || this.level.look === 'lava' || (this.level.look === 'desert' && n < 2)) return;
+      if (!n || this.level.look === 'factory' || this.level.look === 'moon' || this.level.look === 'lava' || (this.level.look === 'desert' && n < 2)) return;
       // Rows of round orchard trees along the ridge
       const gap = 62 - n * 8, r = 7 + n * 4;
       g.beginPath();
@@ -200,11 +221,33 @@ export class Scene {
     if (this.level.look === 'frost') { this.pine(x, y, z, sway); return; }
     if (this.level.look === 'desert') { this.cactus(x, y, z); return; }
     if (this.level.look === 'lava' || this.level.look === 'moon') { this.crystal(x, y, z); return; }
+    if (this.level.look === 'factory') { this.cog(x, y, z); return; }
+    if (this.level.look === 'jungle') { this.palm(x, y, z, sway); return; }
+    const green = this.level.look === 'sky';
     g.strokeStyle = '#5b2f52'; g.lineWidth = 0.45 * z;
     g.beginPath(); g.moveTo(x, y - 0.3); g.lineTo(x + sway, y + 3 * z); g.stroke();
     const blob = (dx: number, dy: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(x + dx * z + sway * 2, y + dy * z, r * z, 0, 7); g.fill(); };
-    blob(-1, 3.4, 1.4, '#c9452f'); blob(1.1, 3.5, 1.5, '#c9452f'); blob(0, 4.6, 1.8, '#e0603a'); blob(-0.4, 5, 1, '#f28a4b');
+    const [c0, c1, c2] = green ? ['#2f8a5a', '#45a866', '#7fd07c'] : ['#c9452f', '#e0603a', '#f28a4b'];
+    blob(-1, 3.4, 1.4, c0); blob(1.1, 3.5, 1.5, c0); blob(0, 4.6, 1.8, c1); blob(-0.4, 5, 1, c2);
+    if (green) return;
     for (const [a, b] of [[-1.2, 3.3], [0.6, 4.1], [1.5, 3.2], [-0.4, 5.2]]) blob(a, b, 0.24, '#ffd45e');
+  }
+  /** A slowly turning cog on a post. */
+  private cog(x: number, y: number, z: number) {
+    const { g } = this, a = this.calm.matches ? 0 : this.t * 0.6 + x, cy = y + 3.4 * z;
+    g.strokeStyle = '#57505f'; g.lineWidth = 0.5 * z; g.beginPath(); g.moveTo(x, y - 0.3); g.lineTo(x, cy); g.stroke();
+    g.strokeStyle = '#a8641f'; g.lineWidth = 0.6 * z; g.beginPath();
+    for (let i = 0; i < 8; i++) { const c = Math.cos(a + i * 0.785), s = Math.sin(a + i * 0.785); g.moveTo(x + c * z, cy + s * z); g.lineTo(x + c * 1.9 * z, cy + s * 1.9 * z); }
+    g.stroke();
+    this.disc(x, cy, 1.45 * z, '#d98a35', '#a8641f'); this.disc(x, cy, 0.5 * z, '#57505f', '#a8641f');
+  }
+  private palm(x: number, y: number, z: number, sway: number) {
+    const { g } = this, tx = x + 0.7 * z + sway * 2, ty = y + 4.6 * z;
+    g.strokeStyle = '#7a5537'; g.lineWidth = 0.5 * z; g.beginPath(); g.moveTo(x, y - 0.3); g.quadraticCurveTo(x - 0.3 * z, y + 2.6 * z, tx, ty); g.stroke();
+    [[-2.6, -0.6], [2.6, -0.6], [-2, 0.9], [2, 0.9], [0.2, 1.7]].forEach(([dx, dy], i) => {
+      g.strokeStyle = i % 2 ? '#3fae5a' : '#2a8a4c'; g.lineWidth = 0.6 * z;
+      g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo(tx + dx * 0.5 * z, ty + (dy + 1) * z, tx + dx * z, ty + dy * z); g.stroke();
+    });
   }
   private sign(x: number, y: number, deg: number) {
     const { g } = this;
@@ -271,6 +314,35 @@ export class Scene {
     g.fillStyle = '#e2376f'; g.beginPath(); g.moveTo(x, y + 5);
     g.quadraticCurveTo(x + 1.3, y + 5.1 + Math.sin(t * 4) * 0.25, x + 2.7, y + 4.2 + Math.sin(t * 4 + 1) * 0.2);
     g.quadraticCurveTo(x + 1.3, y + 3.9 + Math.sin(t * 4) * 0.25, x, y + 3.4); g.fill();
+  }
+  /** The track a mover runs along. */
+  private rail({ points, dx, dy }: Mover) {
+    const { g } = this, xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
+    g.strokeStyle = '#ffffff66'; g.lineWidth = 0.22; g.setLineDash([0.5, 0.8]);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + dx, y + dy); g.stroke(); g.setLineDash([]);
+  }
+  /** Streaks blowing through the box, and a faint tint to show its edges. */
+  private wind({ x0, x1, y0, y1, ax, ay }: Wind) {
+    const { g } = this, t = this.calm.matches ? 0 : this.t, W = x1 - x0, H = y1 - y0, up = Math.abs(ay) > Math.abs(ax), dir = Math.sign(up ? ay : ax);
+    g.fillStyle = '#ffffff1c'; g.fillRect(x0, y0, W, H);
+    const long = up ? H : W, wide = up ? W : H, n = Math.round((W * H) / 16);
+    g.strokeStyle = '#fff'; g.lineWidth = 0.2;
+    for (let i = 0; i < n; i++) {
+      const u = (i * 0.618 + (t * (11 + (i % 4) * 3)) / long) % 1, a = (dir > 0 ? u : 1 - u) * long, b = ((i * 0.7549) % 1) * wide, len = 2.2 * dir;
+      g.globalAlpha = Math.sin(u * Math.PI) * 0.75;
+      g.beginPath();
+      if (up) { g.moveTo(x0 + b, y0 + a); g.lineTo(x0 + b, Math.max(y0, Math.min(y1, y0 + a + len))); } else { g.moveTo(x0 + a, y0 + b); g.lineTo(Math.max(x0, Math.min(x1, x0 + a + len)), y0 + b); }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  private portal([x, y]: Pt, r: number, dark: string, light: string, way: number) {
+    const { g } = this, a = this.calm.matches ? 0 : this.t * 2.4 * way;
+    g.globalAlpha = 0.35; g.fillStyle = light; g.beginPath(); g.arc(x, y, r * 1.25, 0, 7); g.fill(); g.globalAlpha = 1;
+    this.disc(x, y, r, dark, light);
+    g.strokeStyle = light; g.lineWidth = 0.28;
+    for (const [q, n] of [[0.72, 0], [0.42, 2]]) { g.beginPath(); g.arc(x, y, r * q, a + n, a + n + 4); g.stroke(); }
   }
   private padArrows() {
     const { g } = this, t = this.calm.matches ? 0.5 : (this.t * 1.4) % 1;
@@ -350,8 +422,11 @@ export function drawMap(canvas: HTMLCanvasElement, level: Level) {
   g.setTransform(s, 0, 0, -s, w / 2 - ((x0 + x1) / 2) * s, h / 2 + (mid + 2) * s);
   g.fillStyle = look.water[1];
   for (const q of level.water) g.fillRect(q.x0, q.y - 5, q.x1 - q.x0, 5);
-  for (const { points } of level.solids) { g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = look.earth; g.fill(); }
-  for (const { points, mats } of level.solids) points.forEach(([x, y], i) => {
+  const all = [...level.solids, ...(level.movers ?? [])];
+  for (const { points } of all) { g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = look.earth; g.fill(); }
+  for (const q of level.wind ?? []) { g.fillStyle = '#ffffff50'; g.fillRect(q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0); }
+  for (const p of level.portals ?? []) for (const [c, [x, y]] of [['#a45cff', p.from], ['#3fd6c6', p.to]] as const) { g.fillStyle = c; g.beginPath(); g.arc(x, y, 5 / s, 0, 7); g.fill(); }
+  for (const { points, mats } of all) points.forEach(([x, y], i) => {
     if (!mats[i]) return;
     const [bx, by] = points[(i + 1) % points.length];
     g.strokeStyle = look.turf[mats[i]][1]; g.lineWidth = 3 / s; g.beginPath(); g.moveTo(x, y); g.lineTo(bx, by); g.stroke();

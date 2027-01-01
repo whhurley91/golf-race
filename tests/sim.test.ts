@@ -213,7 +213,7 @@ it('a sloppy player finishes every course in a reasonable time', () => {
     const runs = Array.from({ length: 9 }, (_, i) => play(level, i + 1));
     expect(runs.every((r) => r.done)).toBe(true);
     const mid = runs.map((r) => r.time).sort((a, b) => a - b)[4];
-    expect(mid).toBeGreaterThan(20); expect(mid).toBeLessThan(45);
+    expect(mid).toBeGreaterThan(20); expect(mid).toBeLessThan(level.pay ? 75 : 45);
   }
 }, 60000);
 

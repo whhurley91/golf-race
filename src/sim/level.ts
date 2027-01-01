@@ -4,11 +4,20 @@ export type Pt = readonly [number, number];
 export interface Solid { points: Pt[]; mats: Record<number, Material> }
 /** `floor`: where it ends below, for pools with a way through underneath. */
 export interface Water { x0: number; x1: number; y: number; floor?: number }
-export type LookName = 'autumn' | 'frost' | 'desert' | 'lava' | 'moon';
+/** A solid that slides from its drawn place to (dx, dy) away and back. `period` is seconds for the round trip. */
+export interface Mover extends Solid { dx: number; dy: number; period: number; phase?: number }
+/** Pushes balls in the air inside the box. */
+export interface Wind { x0: number; x1: number; y0: number; y1: number; ax: number; ay: number }
+/** One way: a ball that touches `from` comes out of `to` with velocity `out`. */
+export interface Portal { from: Pt; to: Pt; r: number; out: Pt }
+export type LookName = 'autumn' | 'frost' | 'desert' | 'lava' | 'moon' | 'sky' | 'factory' | 'jungle';
 export interface Level {
   id: string; name: string; look: LookName; tee: Pt;
   /** Share of normal gravity, if not 1. */
   gravity?: number;
+  /** Prize multiplier, for longer courses. */
+  pay?: number;
+  movers?: Mover[]; wind?: Wind[]; portals?: Portal[];
   /** The way to the hole, used for the progress bar. */
   route: Pt[];
   /** Scenery only: x, ground height, size. */
@@ -154,7 +163,102 @@ export const moon: Level = {
   ],
 };
 
-export const levels = [orchard, frost, canyon, ember, moon];
+/** Long. High road: ride the updraft to the islands. Low road: under the headwind. Then a gorge and a cliff to climb. */
+export const gale: Level = {
+  id: 'gale-1', name: 'Gale Valley', look: 'sky', pay: 1.5,
+  signs: [[29, -3, 75], [60, 22, 0], [63, 6, 0], [126, 10, 25], [186, 8, 75]],
+  tee: [2, 0.5],
+  route: [[2, 0.5], [30, -2.5], [56, 10], [90, 10], [120, 10.5], [148, 10], [176, 8.5], [200, 20], [228, 25.6]],
+  trees: [[-3, 0, 1.2], [9, 0, 0.9], [15, 0, 1.3], [54, 6, 1], [88, 4, 1.1], [95, 4, 0.8], [50, 22, 0.7], [90, 24, 0.9], [115, 10, 1.3], [122, 10, 0.8], [173, 8, 1.2], [181, 8, 0.8], [209, 26, 1], [242, 30, 1]],
+  cup: { x0: 227.2, x1: 228.8, y: 25.6 },
+  bounds: { x0: -6, x1: 250, y0: -18 },
+  water: [{ x0: 69, x1: 79, y: 1.5 }, { x0: 131, x1: 164, y: -5 }],
+  wind: [
+    { x0: 32, x1: 42, y0: -3, y1: 30, ax: 3, ay: 42 },
+    { x0: 74, x1: 102, y0: 10, y1: 20, ax: -16, ay: 0 },
+    { x0: 130, x1: 164, y0: 12, y1: 30, ax: 16, ay: 4 },
+    { x0: 191, x1: 200, y0: 2, y1: 32, ax: 2, ay: 42 },
+  ],
+  solids: [
+    solid([-6, 110], [-6, 0, 'grass'], [20, 0, 'grass'], [25, -3, 'sand'], [31, -3, 'grass'], [43, -3], [45, 6, 'grass'],
+      [69, 6], [70, -3], [78, -3], [79, 4, 'grass'], [102, 4, 'grass'], [110, 10, 'grass'],
+      [131, 10], [132, -10], [142, -10], [143, 5, 'grass'], [156, 5], [157, -10], [163, -10], [164, 8, 'grass'],
+      [188, 8, 'grass'], [191, 2, 'grass'], [200, 2], [202, 26, 'grass'], [213, 26, 'green'], [220, 25.6, 'green'], [227.2, 25.6], [227.2, 24], [228.8, 24], [228.8, 25.6, 'green'],
+      [237, 26, 'grass'], [241, 30, 'grass'], [250, 30], [250, 110], [266, 110], [266, -18], [-22, -18], [-22, 110]),
+    // The high road
+    solid([45, 20], [46, 22, 'grass'], [64, 22, 'grass'], [66, 23.5], [66, 20], [56, 16]),
+    solid([78, 21], [79, 24, 'grass'], [84, 23, 'sand'], [89, 23, 'grass'], [94, 24, 'grass'], [96, 25.5], [96, 22], [87, 20.5]),
+    // A step for climbing the last cliff without the wind
+    solid([178, 15], [178, 16.5, 'grass'], [186, 16.5], [186, 15]),
+  ],
+};
+
+/** Long. Platforms over oil, a lift up the tower, then a high road of moving platforms over a slow, safe floor, and a gate to time. */
+export const clockwork: Level = {
+  id: 'clockwork-1', name: 'Clockwork Works', look: 'factory', pay: 1.5,
+  signs: [[17, 0, 0], [70, 2, 90], [101, 18, 15], [140, 8, 65], [155, 20, 0]],
+  tee: [2, 0.5],
+  route: [[2, 0.5], [36, 2], [62, 2.5], [80, 12], [94, 18.5], [128, 20], [156, 20.5], [170, 20.5], [198, 12]],
+  trees: [[-3, 0, 1.1], [11, 0, 0.8], [57, 2, 1.1], [91, 18, 1], [113, 8, 1.2], [127, 8, 0.8], [152, 20, 0.9], [184, 12.5, 0.7], [213, 16, 1]],
+  cup: { x0: 197.2, x1: 198.8, y: 11.6 },
+  bounds: { x0: -6, x1: 218, y0: -16 },
+  water: [{ x0: 21, x1: 44, y: -3 }, { x0: 75, x1: 86, y: 0 }],
+  movers: [
+    { ...solid([24, 0], [24, 1.2, 'grass'], [33, 1.2], [33, 0]), dx: 8.5, dy: 0, period: 7 },
+    { ...solid([76, 0.8], [76, 2, 'grass'], [84, 2], [84, 0.8]), dx: 0, dy: 17, period: 8 },
+    { ...solid([107, 20], [107, 21.2, 'grass'], [116, 21.2], [116, 20]), dx: 10, dy: 0, period: 7 },
+    { ...solid([138, 22], [138, 23.2, 'grass'], [147, 23.2], [147, 22]), dx: -9, dy: 0, period: 7, phase: 0.25 },
+    // The gate. It stops short of the floor, so nothing is ever crushed
+    { ...solid([163, 22], [163, 42], [166, 42], [166, 22]), dx: 0, dy: 9, period: 5 },
+  ],
+  solids: [
+    solid([-6, 110], [-6, 0, 'grass'], [20, 0], [21, -8], [44, -8], [45, 2, 'grass'], [75, 2], [75, -6], [86, -6], [86, 18, 'grass'],
+      [104, 18], [105, 8, 'grass'], [147, 8], [150, 20, 'grass'], [174, 20, 'grass'], [180, 12.4, 'grass'], [186, 12, 'green'], [191, 11.6, 'green'],
+      [197.2, 11.6], [197.2, 10], [198.8, 10], [198.8, 11.6, 'green'], [207, 12, 'grass'], [211, 16, 'grass'], [218, 16], [218, 110], [234, 110], [234, -16], [-22, -16], [-22, 110]),
+    // Steps up the tower for anyone who won't wait for the lift
+    solid([61, 9], [61, 10.5, 'grass'], [71, 10.5], [71, 9]),
+    // Roof over the gate, so it can't be lobbed
+    solid([154, 33], [152, 60], [178, 60], [176, 33]),
+  ],
+};
+
+/** Long. Three floors: right, back left, then right again. Small portals high up are shortcuts; the big one at the end of the second floor is the way on. */
+export const temple: Level = {
+  id: 'temple-1', name: 'Lost Temple', look: 'jungle', pay: 1.5,
+  signs: [[19, 0, 65], [90, 0, 0], [91, 20, 180], [44, 20, 180], [26, 44, 0]],
+  tee: [2, 0.5],
+  route: [[2, 0.5], [104, 0.5], [106, 14], [92, 20.5], [32, 20.5], [0, 20], [14, 44.5], [100, 44]],
+  trees: [[-3, 0, 1.1], [12, 0, 0.9], [34, 0, 1.2], [66, 0, 0.8], [88, 0, 1], [80, 20, 0.8], [56, 20, 1], [36, 20, 0.7], [46, 44, 1], [72, 44, 0.9], [114, 47, 0.7]],
+  cup: { x0: 99.2, x1: 100.8, y: 43.6 },
+  bounds: { x0: -6, x1: 118, y0: -12 },
+  water: [{ x0: 40, x1: 49, y: -1.8 }, { x0: 72, x1: 82, y: -1.8 }, { x0: 66, x1: 71, y: 18.2, floor: 15 }, { x0: 38, x1: 43, y: 42.2, floor: 39 }, { x0: 60, x1: 68, y: 42.2, floor: 39 }],
+  // Up from the end of the first floor to the second
+  wind: [{ x0: 102, x1: 118, y0: 0, y1: 31, ax: -4, ay: 43 }],
+  portals: [
+    { from: [27, 12], to: [85, 26], r: 1.2, out: [-3, 2] },
+    { from: [50, 29], to: [47, 50], r: 1.2, out: [3, 2] },
+    { from: [-2, 20.5], to: [12, 48], r: 2.4, out: [9, 4] },
+  ],
+  solids: [
+    solid([-6, 110], [-6, 18, 'grass'], [8, 18], [6, 14], [-6, 13], [-6, 0, 'grass'], [40, 0], [41, -7], [48, -7], [49, 0, 'grass'],
+      [56, 0, 'grass'], [59, 3, 'grass'], [61, 3, 'grass'], [64, 0, 'grass'], [72, 0], [73, -7], [81, -7], [82, 0, 'grass'], [93, 0, 'sand'], [101, 0, 'grass'], [118, 0], [118, 110], [134, 110], [134, -12], [-22, -12], [-22, 110]),
+    // Second floor
+    solid([22, 20, 'grass'], [29, 20, 'sand'], [34, 20, 'grass'], [66, 20], [66.5, 16.5], [70.5, 16.5], [71, 20, 'grass'], [98, 20], [97, 14], [24, 14]),
+    // Third floor, with the green
+    solid([6, 38], [6, 44, 'grass'], [38, 44], [38.5, 40.5], [42.5, 40.5], [43, 44, 'grass'], [50, 44, 'grass'], [60, 44], [61, 40.5], [67, 40.5], [68, 44, 'grass'],
+      [84, 44, 'green'], [92, 43.6, 'green'], [99.2, 43.6], [99.2, 42], [100.8, 42], [100.8, 43.6, 'green'], [110, 44, 'grass'], [113, 47, 'grass'], [118.5, 47], [118.5, 38]),
+    // Pillar that hides the first portal from flat shots
+    solid([22, 4], [22, 6.5, 'grass'], [25, 6.5], [25, 4]),
+  ],
+};
+
+export const levels = [orchard, frost, canyon, ember, moon, gale, clockwork, temple];
+
+/** How far a mover is from its drawn place at a given tick. Eases in and out at each end. */
+export function moverAt(m: Mover, clock: number): [number, number] {
+  const t = (clock / (m.period * 240) + (m.phase ?? 0)) % 1, u = t < 0.5 ? 2 * t : 2 - 2 * t, s = u * u * (3 - 2 * u);
+  return [m.dx * s, m.dy * s];
+}
 
 /** How far along the route the nearest point to (x, y) is, from 0 to 1. */
 export function progress({ route }: Level, x: number, y: number): number {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { checkBots } from './bots';
 import { levels, type Level } from '../src/sim/level';
 import { HZ, PHYS, World } from '../src/sim/world';
 import { Race } from '../src/game/race';
-import type { Skill } from '../src/game/bot';
 
 const flat: Level = {
   id: 't', name: 't', look: 'autumn', route: [[0, 0], [9, 0]], trees: [], signs: [], tee: [0, 0.5], cup: { x0: 900, x1: 901, y: 0 }, water: [],
@@ -58,18 +58,5 @@ describe('racing bots', () => {
     expect(r.racers.every((q) => q.world.shots === 0)).toBe(true);
     expect(r.act({ k: 'shot', vx: 9, vy: 9 })).toBe(true);
   });
-  for (const level of levels) it(`finish ${level.name}, and harder bots are quicker`, () => {
-    const typical = (skill: Skill) => {
-      const times: number[] = [];
-      for (let seed = 1; seed <= 5; seed++) {
-        const r = new Race(level, skill, seed * 101);
-        while (r.order.length < 3 && r.tick < HZ * 240) r.step();
-        expect(r.order.length).toBe(3);
-        times.push(...r.order.map((q) => q.finish! / HZ));
-      }
-      return times.sort((a, b) => a - b)[7];
-    };
-    const [e, m, h] = (['easy', 'medium', 'hard'] as const).map(typical);
-    expect(e).toBeGreaterThan(m); expect(m).toBeGreaterThan(h);
-  }, 90000);
+  for (const level of levels) if (!level.pay) it(`finish ${level.name}, and harder bots are quicker`, () => checkBots(level, 5), 90000);
 });

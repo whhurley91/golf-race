@@ -30,7 +30,7 @@ const ghost = await page.evaluate(() => !document.getElementById('them').hidden)
 await page.click('#store'); await page.click('#carry-sticky'); await page.click('#close');
 await page.click('#store'); await page.click('#carry-sticky'); await page.click('#close');
 const buttons = await page.locator('.power').count(), played = [];
-for (const id of ['frost-1', 'canyon-1', 'ember-1', 'moon-1', 'orchard-1']) {
+for (const id of ['frost-1', 'canyon-1', 'ember-1', 'moon-1', 'gale-1', 'clockwork-1', 'temple-1', 'orchard-1']) {
   await page.click('#course'); await page.click(`#courses [data-id=${id}]`);
   await settled();
   await page.mouse.move(420, 190); await page.mouse.down(); await page.mouse.move(360, 250); await page.mouse.up();
@@ -50,4 +50,4 @@ const raced = (await page.textContent('#shots')) === '1 shot';
 console.log(engine, { raced, ghost });
 console.log(engine, { errors });
 await browser.close();
-if (buttons !== 2 || played.length !== 5 || !raced || !ghost || !done || errors.length) process.exit(1);
+if (buttons !== 2 || played.length !== 8 || !raced || !ghost || !done || errors.length) process.exit(1);

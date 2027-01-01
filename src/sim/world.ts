@@ -1,4 +1,4 @@
-import type { Level, Material, Pt } from './level';
+import { moverAt, type Level, type Material, type Mover, type Pt, type Solid } from './level';
 
 // Only + - * / and Math.sqrt are allowed here: those give the same bits on every device.
 export const HZ = 240;
@@ -54,9 +54,20 @@ export type Input =
   | { t: number; k: 'boost' };
 /** An input before it is stamped with its tick. */
 export type Action = Input extends infer I ? (I extends Input ? Omit<I, 't'> : never) : never;
-export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup' | 'knock' | 'float' | 'heavy' | 'blast'; x: number; y: number; v: number }
+export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup' | 'knock' | 'float' | 'heavy' | 'blast' | 'warp'; x: number; y: number; v: number }
 interface Edge { ax: number; ay: number; dx: number; dy: number; len2: number; mat: Material; x0: number; x1: number; y0: number; y1: number }
+/** A mover with where it is and how fast it's going right now. */
+interface Carrier { m: Mover; edges: Edge[]; ox: number; oy: number; vx: number; vy: number }
 
+/** Ticks after which a ball still moving is given back, and after which wind lets go, so nothing bobs in an updraft. */
+const LOST = 25 * HZ, GUST = 4 * HZ;
+const edgesOf = (s: Solid): Edge[] => s.points.map(([ax, ay], i) => {
+  const [bx, by] = s.points[(i + 1) % s.points.length];
+  const dx = bx - ax, dy = by - ay;
+  return { ax, ay, dx, dy, len2: dx * dx + dy * dy, mat: s.mats[i] ?? 'rock',
+    // The area within touching distance, so far-away edges can be skipped cheaply
+    x0: (dx < 0 ? bx : ax) - PHYS.r, x1: (dx < 0 ? ax : bx) + PHYS.r, y0: (dy < 0 ? by : ay) - PHYS.r, y1: (dy < 0 ? ay : by) + PHYS.r };
+});
 const quant = (n: number) => Math.round(n * 256) / 256;
 
 export class World {
@@ -71,7 +82,7 @@ export class World {
   onGreen = false;
   /** After stopping, the ball can't be hit until this tick. */
   private readyAt = 0;
-  private ground: { mat: Material; nx: number; ny: number } | null = null;
+  private ground: { mat: Material; nx: number; ny: number; on: Carrier | null } | null = null;
   private sticky = false;
   /** Weaker gravity until the ball lands. */
   floating = false;
@@ -84,21 +95,41 @@ export class World {
   private putting = false;
   /** Leaning on another ball, which counts as support when deciding whether it has stopped. */
   private propped = false;
+  /** The mover under a resting ball, and the ball's place relative to it. */
+  private ride: Carrier | null = null;
+  private seat: [number, number] = [0, 0];
+  /** What the ball leaning on us, or that we lean on, is riding. */
+  private propRide: Carrier | null = null;
+  /** Speed of whatever surface the ball last touched this tick. */
+  private surf: [number, number] = [0, 0];
+  private carriers: Carrier[];
+  /** Ticks on the course clock before this world began; only trial copies start late. */
+  private clock0 = 0;
   private still = 0;
+  /** Ticks since the ball was last at rest. */
+  private loose = 0;
   private wait = 0;
+  /** Where to come back to, relative to `safeRide` if that's set. */
   private safe: [number, number];
+  private safeRide: Carrier | null = null;
   private edges: Edge[];
 
   constructor(readonly level: Level, start: Pt = level.tee, readonly kit: Kit = BASIC) {
     [this.x, this.y] = start;
     this.safe = [this.x, this.y];
-    this.edges = level.solids.flatMap((s) => s.points.map(([ax, ay], i) => {
-      const [bx, by] = s.points[(i + 1) % s.points.length];
-      const dx = bx - ax, dy = by - ay;
-      return { ax, ay, dx, dy, len2: dx * dx + dy * dy, mat: s.mats[i] ?? 'rock',
-        // The area within touching distance, so far-away edges can be skipped cheaply
-        x0: (dx < 0 ? bx : ax) - PHYS.r, x1: (dx < 0 ? ax : bx) + PHYS.r, y0: (dy < 0 ? by : ay) - PHYS.r, y1: (dy < 0 ? ay : by) + PHYS.r };
-    }));
+    this.edges = level.solids.flatMap(edgesOf);
+    this.carriers = (level.movers ?? []).map((m) => ({ m, edges: edgesOf(m), ox: 0, oy: 0, vx: 0, vy: 0 }));
+    this.slide();
+  }
+
+  /** Course time, which decides where movers are. */
+  get clock() { return this.clock0 + this.tick; }
+  private slide() {
+    for (const c of this.carriers) {
+      const [ox, oy] = moverAt(c.m, this.clock), [nx, ny] = moverAt(c.m, this.clock + 1);
+      c.ox = ox; c.oy = oy; c.vx = (nx - ox) * HZ; c.vy = (ny - oy) * HZ;
+    }
+    if (this.ride && this.state === 'rest') { this.x = this.seat[0] + this.ride.ox; this.y = this.seat[1] + this.ride.oy; }
   }
 
   /** The ball has come to a complete stop and the short pause after it is over. */
@@ -108,10 +139,13 @@ export class World {
   cooling(p: Power) { const left = this.usableAt[p] - this.tick; return left > 0 ? left : 0; }
   private spend(p: Power) { this.armed = null; this.usableAt[p] = this.tick + this.kit[p].recharge; }
 
-  /** A separate world with the ball resting in the same place, for trying shots out. */
-  copy(): World {
+  /** A separate world with the ball resting in the same place, for trying shots out. `later`: ticks from now. */
+  copy(later = 0): World {
     const w = new World(this.level, this.level.tee, this.kit);
     w.x = this.x; w.y = this.y; w.onGreen = this.onGreen; w.ground = this.ground;
+    w.clock0 = this.clock + later;
+    w.ride = this.ride && w.carriers[this.carriers.indexOf(this.ride)]; w.seat = this.seat;
+    w.slide();
     return w;
   }
 
@@ -173,27 +207,49 @@ export class World {
     this.emit('putt', v < 0 ? -v : v);
     return true;
   }
+  /** Remembers the spot, on its mover if it has one, before leaving it. */
+  private leave() {
+    this.safeRide = this.ride; this.safe = this.ride ? this.seat : [this.x, this.y];
+    this.ride = null; this.loose = 0;
+  }
   private launch(vx: number, vy: number) {
-    this.safe = [this.x, this.y];
-    this.vx = vx; this.vy = vy; this.state = 'move'; this.still = 0; this.shots++;
+    // A shot off a moving platform keeps the platform's speed
+    const on = this.ride;
+    this.leave();
+    this.vx = on ? vx + on.vx : vx; this.vy = on ? vy + on.vy : vy; this.state = 'move'; this.still = 0; this.shots++;
     this.floating = this.heavy = this.putting = false; this.launched = this.tick;
   }
 
   step(): void {
     if (this.state === 'done') return;
     this.tick++;
+    if (this.carriers.length) this.slide();
     if (this.state === 'rest') return;
     if (this.state === 'splash') {
-      if (--this.wait <= 0) { [this.x, this.y] = this.safe; this.vx = this.vy = 0; this.state = 'rest'; this.readyAt = this.tick + PHYS.readyTicks; }
+      if (--this.wait <= 0) {
+        [this.x, this.y] = this.safe; this.vx = this.vy = 0; this.state = 'rest'; this.readyAt = this.tick + PHYS.readyTicks;
+        if (this.safeRide) { this.ride = this.safeRide; this.seat = this.safe; this.slide(); }
+      }
       return;
     }
     this.vy -= PHYS.gravity * (this.putting ? 1 : this.level.gravity ?? 1) * (this.floating ? POWER.float[this.kit.float.strength - 1] : 1) * DT;
+    if (this.level.wind && !this.putting && this.loose < GUST) for (const g of this.level.wind) {
+      if (this.x > g.x0 && this.x < g.x1 && this.y > g.y0 && this.y < g.y1) { this.vx += (g.ax / this.mass) * DT; this.vy += (g.ay / this.mass) * DT; }
+    }
     const v = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
     if (v > PHYS.maxSpeed) { this.vx *= PHYS.maxSpeed / v; this.vy *= PHYS.maxSpeed / v; }
     this.x += this.vx * DT; this.y += this.vy * DT;
     this.collide();
     if (this.state !== 'move') return;
 
+    if (this.level.portals) for (const p of this.level.portals) {
+      const dx = this.x - p.from[0], dy = this.y - p.from[1];
+      if (dx * dx + dy * dy > p.r * p.r) continue;
+      this.emit('warp', 1);
+      [this.x, this.y] = p.to; [this.vx, this.vy] = p.out; this.still = 0;
+      this.emit('warp', 1);
+      return;
+    }
     const { cup, water, bounds } = this.level;
     if (this.x > cup.x0 && this.x < cup.x1 && this.y < cup.y - 0.3 && this.y > cup.y - 3) {
       this.state = 'done'; this.emit('cup', 1); return;
@@ -202,7 +258,9 @@ export class World {
     if (out || water.some((w) => this.x > w.x0 && this.x < w.x1 && this.y < w.y && (w.floor === undefined || this.y > w.floor))) {
       this.emit('splash', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.sticky = this.floating = this.heavy = false; return;
     }
-    const s2 = this.vx * this.vx + this.vy * this.vy;
+    // Bouncing for ever, say between a pad and a ledge: give the ball back
+    if (++this.loose > LOST) { this.emit('warp', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.sticky = this.floating = this.heavy = false; return; }
+    const sx = this.vx - this.surf[0], sy = this.vy - this.surf[1], s2 = sx * sx + sy * sy;
     this.still = (this.touching || this.propped) && s2 < PHYS.restSpeed * PHYS.restSpeed ? this.still + 1 : 0;
     if (this.still >= PHYS.restTicks) this.settle();
   }
@@ -212,13 +270,13 @@ export class World {
   /** Knocked by another ball: moving again, without a shot being counted. */
   private wake() {
     if (this.state !== 'rest') return;
-    this.safe = [this.x, this.y]; this.state = 'move'; this.still = 0;
+    this.leave(); this.state = 'move'; this.still = 0;
   }
 
   /** Contact between balls. Call once per tick, after every ball has stepped. */
   static collide(balls: readonly World[]) {
     for (const b of balls) {
-      b.propped = false;
+      b.propped = false; b.propRide = null;
       if (!b.blast) continue;
       for (const o of balls) {
         if (o === b || (o.state !== 'rest' && o.state !== 'move')) continue;
@@ -258,7 +316,7 @@ export class World {
         const m = ar ? b : a, side = ar ? 1 : -1;
         push(m, side * overlap);
         if (closing > 0) hit(m, side * closing);
-        m.propped = true;
+        m.propped = true; m.propRide = (ar ? a : b).ride && m.carriers[(ar ? a : b).carriers.indexOf((ar ? a : b).ride!)];
       } else {
         push(a, -overlap / 2); push(b, overlap / 2);
         if (closing > 0) { hit(a, -closing / 2); hit(b, closing / 2); }
@@ -268,47 +326,56 @@ export class World {
 
   private settle() {
     this.state = 'rest'; this.vx = this.vy = 0; this.sticky = false;
+    this.ride = this.touching ? this.ground?.on ?? null : this.propRide;
+    if (this.ride) this.seat = [this.x - this.ride.ox, this.y - this.ride.oy];
     this.readyAt = this.tick + PHYS.readyTicks;
     this.onGreen = this.ground?.mat === 'green' && this.ground.ny > 0.7;
   }
   private emit(k: Fx['k'], v: number) { this.fx.push({ k, x: this.x, y: this.y, v }); }
 
   private collide() {
-    this.touching = false;
+    this.touching = false; this.surf = [0, 0];
     // Resolve the deepest contact first; a few passes cover corners.
     for (let pass = 0; pass < 4; pass++) {
-      let best: Edge | null = null, bx = 0, by = 0, bd = PHYS.r * PHYS.r;
-      for (const e of this.edges) {
-        if (this.x < e.x0 || this.x > e.x1 || this.y < e.y0 || this.y > e.y1) continue;
-        let u = ((this.x - e.ax) * e.dx + (this.y - e.ay) * e.dy) / e.len2;
-        u = u < 0 ? 0 : u > 1 ? 1 : u;
-        const px = this.x - (e.ax + e.dx * u), py = this.y - (e.ay + e.dy * u);
-        const d = px * px + py * py;
-        if (d < bd && d > 0) { bd = d; bx = px; by = py; best = e; }
-      }
+      let best: Edge | null = null, on: Carrier | null = null, bx = 0, by = 0, bd = PHYS.r * PHYS.r;
+      const near = (edges: Edge[], x: number, y: number, c: Carrier | null) => {
+        for (const e of edges) {
+          if (x < e.x0 || x > e.x1 || y < e.y0 || y > e.y1) continue;
+          let u = ((x - e.ax) * e.dx + (y - e.ay) * e.dy) / e.len2;
+          u = u < 0 ? 0 : u > 1 ? 1 : u;
+          const px = x - (e.ax + e.dx * u), py = y - (e.ay + e.dy * u);
+          const d = px * px + py * py;
+          if (d < bd && d > 0) { bd = d; bx = px; by = py; best = e; on = c; }
+        }
+      };
+      near(this.edges, this.x, this.y, null);
+      for (const c of this.carriers) near(c.edges, this.x - c.ox, this.y - c.oy, c);
       if (!best) return;
+      const hit: Edge = best, under: Carrier | null = on;
       const d = Math.sqrt(bd), nx = bx / d, ny = by / d;
       this.x += nx * (PHYS.r - d); this.y += ny * (PHYS.r - d);
       const first = !this.touching;
       this.touching = true;
       if (this.floating && this.tick - this.launched > 12) this.floating = false;
-      this.ground = { mat: best.mat, nx, ny };
+      this.ground = { mat: hit.mat, nx, ny, on: under };
       if (this.sticky) { this.emit('stick', 1); this.settle(); return; }
-      const vn = this.vx * nx + this.vy * ny;
+      // Everything below is relative to the surface, which may itself be moving
+      const [gx, gy] = this.surf = under ? [(under as Carrier).vx, (under as Carrier).vy] : [0, 0];
+      const rx = this.vx - gx, ry = this.vy - gy, vn = rx * nx + ry * ny;
       if (vn >= 0) continue;
-      if (best.mat === 'pad') {
+      if (hit.mat === 'pad') {
         this.vx = PHYS.padVx; this.vy = PHYS.padVy; this.emit('pad', 1); return;
       }
-      const s = SURFACE[best.mat];
+      const s = SURFACE[hit.mat];
       const hard = vn < -1.5;
-      let tx = this.vx - vn * nx, ty = this.vy - vn * ny;
+      let tx = rx - vn * nx, ty = ry - vn * ny;
       const vt = Math.sqrt(tx * tx + ty * ty);
       let keep = hard ? 1 - s.grip : 1;
       if (first && vt > 0) { const k = vt * keep - s.roll * (this.heavy ? POWER.heavyRoll : 1) * DT; keep = k > 0 ? k / vt : 0; }
       tx *= keep; ty *= keep;
       const out = hard ? -vn * s.bounce * (this.heavy ? POWER.heavyBounce : 1) : 0;
-      this.vx = tx + nx * out; this.vy = ty + ny * out;
-      if (hard) this.emit(best.mat === 'sand' ? 'sand' : 'bounce', -vn);
+      this.vx = tx + nx * out + gx; this.vy = ty + ny * out + gy;
+      if (hard) this.emit(hit.mat === 'sand' ? 'sand' : 'bounce', -vn);
     }
   }
 }

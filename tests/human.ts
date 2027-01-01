@@ -12,7 +12,7 @@ export function play(level: Level, seed: number, { angle = 4, power = 0.06, thin
     return { k: 'shot', vx: a.vx * c - a.vy * s, vy: a.vx * s + a.vy * c };
   };
   const roll = (w: World, a: Action) => {
-    const n = w.copy(); n.apply(a);
+    const n = w.copy(log.length ? think * HZ : 0); n.apply(a);
     while (n.state === 'move' && n.tick < HZ * 20) n.step();
     return n;
   };

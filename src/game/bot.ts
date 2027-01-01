@@ -36,6 +36,8 @@ export class Bot {
     if (w.state !== 'rest') { this.plans = []; this.checks = 0; this.hitAt = -1; return; }
     if (this.hitAt < 0) {
       this.hitAt = w.tick + Math.round((this.skill.wait * (0.6 + this.rnd() * 0.8) + 0.3) * HZ);
+      // With moving platforms, plan for the moment of the shot, and allow time to finish planning
+      if (this.level.movers) this.hitAt = Math.max(this.hitAt, w.tick + 2 * (TRIES + SHORTLIST * RECHECKS) + 20);
       const now = progress(this.level, w.x, w.y);
       this.stuck = now - this.from < 0.02 ? this.stuck + 1 : 0;
       this.from = now;
@@ -80,7 +82,7 @@ export class Bot {
     this.plans.sort((p, q) => q.value - p.value);
   }
   private roll(p: Plan) {
-    const w = this.world.copy();
+    const w = this.world.copy(Math.max(0, this.hitAt - this.world.tick));
     w.apply(withPower(p.a, p.use));
     while (w.state === 'move' && w.tick < HZ * 12) {
       if (w.tick === p.boostAt) { w.apply({ k: 'arm', p: 'rocket' }); w.apply({ k: 'boost' }); }

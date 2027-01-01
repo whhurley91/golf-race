@@ -10,7 +10,7 @@ export function solve(level: Level, allow: (x: number, y: number) => boolean = (
   for (let depth = 0; depth < 9 && beam.length; depth++) {
     const next: Node[] = [];
     for (const from of beam) for (const a of options(from.w, level)) {
-      const w = from.w.copy();
+      const w = from.w.copy(depth ? think * HZ : 0);
       w.apply(a);
       let ok = true;
       while (w.state === 'move' && w.tick < HZ * 10 && ok) { w.step(); ok = allow(w.x, w.y); }

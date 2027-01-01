@@ -12,8 +12,8 @@ export const UNLOCK: Record<Power, number> = { sticky: 0, rocket: 0, float: 50, 
 export const SLOTS = 3;
 const PLACES = [40, 25, 15, 8], RATE: Record<Skill, number> = { easy: 1, medium: 1.5, hard: 2 };
 
-export const racePrize = (skill: Skill, place: number) => Math.round((PLACES[place] ?? 0) * RATE[skill]);
-export const soloPrize = (newBest: boolean) => (newBest ? 15 : 5);
+export const racePrize = (skill: Skill, place: number, pay = 1) => Math.round((PLACES[place] ?? 0) * RATE[skill] * pay);
+export const soloPrize = (newBest: boolean, pay = 1) => Math.round((newBest ? 15 : 5) * pay);
 /** Every recharge level takes a tenth off the starting time. */
 export const rechargeAt = (p: Power, level: number) => Math.round((POWER.recharge[p] * (11 - level)) / 10);
 export const kitOf = (w: Wallet): Kit => Object.fromEntries(POWERS.map((p) => [p, { recharge: rechargeAt(p, w.levels[p]), strength: w.strength[p] }])) as Kit;

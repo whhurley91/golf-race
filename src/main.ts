@@ -134,6 +134,7 @@ $('sound').onclick = () => { sound.on = !sound.on; unlock(); $('sound').setAttri
 /** What makes each course different, shown on its card. */
 const ABOUT: Record<string, string> = {
   'orchard-1': 'Over the top or through the tunnel', 'frost-1': 'Climb the icy ledges', 'canyon-1': 'Big gaps and a tall wall', 'ember-1': 'Race down past the lava', 'moon-1': 'Half gravity, huge jumps',
+  'gale-1': 'Long: ride the wind to the islands', 'clockwork-1': 'Long: lifts and moving platforms', 'temple-1': 'Long: three floors and hidden portals',
 };
 function drawPicker() {
   $('courses').replaceChildren(...levels.map((l) => {
@@ -146,7 +147,7 @@ function drawPicker() {
     return b;
   }));
 }
-$('course').onclick = () => { unlock(); drawPicker(); $('picker').hidden = false; $('picker-close').focus({ preventScroll: true }); };
+$('course').onclick = () => { unlock(); drawPicker(); $('picker').hidden = false; $('picker-close').focus({ preventScroll: true }); $('courses').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); };
 $('picker-close').onclick = () => { $('picker').hidden = true; };
 for (const [m, label] of MODES) {
   const b = document.createElement('button');
@@ -223,7 +224,7 @@ function finishRace(r: Race) {
   const place = r.order.indexOf(r.racers[0]);
   $('f-title').textContent = place === 0 ? 'You won!' : `${PLACE[place]} place`;
   $('again').textContent = 'Race again';
-  if (mode !== 'solo') earn(racePrize(mode, place));
+  if (mode !== 'solo') earn(racePrize(mode, place, level.pay));
   $('next').textContent = `Play ${levels[(levels.indexOf(level) + 1) % levels.length].name}`;
   $('solo-result').hidden = true; $('standings').hidden = false;
   showStandings(r);
@@ -248,7 +249,7 @@ function finish() {
   const { tick, shots } = run.world, old = best;
   const isBest = !old || tick < old.ticks;
   if (isBest) { best = { ticks: tick, shots, inputs: run.inputs, kit: run.world.kit }; saveBest(store, level, best); }
-  earn(soloPrize(isBest));
+  earn(soloPrize(isBest, level.pay));
   $('f-title').textContent = !old ? 'In the hole!' : isBest ? 'New best!' : 'In the hole!';
   $('next').textContent = `Play ${levels[(levels.indexOf(level) + 1) % levels.length].name}`;
   $('f-time').textContent = clock(tick);
@@ -325,7 +326,7 @@ function frame(now: number) {
   const s = drag && shotFrom(drag.x, drag.y);
   scene.draw(dt, me(), ghost?.world ?? null, race?.racers.slice(1) ?? [], {
     aim: s && !finished ? { pts: preview(me(), s.action), power: s.power, ready: me().ready } : null,
-    look: s?.look ?? 0,
+    look: s?.look ?? 0, clock: race ? race.tick : me().tick,
     glow: queue.has('sticky') ? 'sticky' : queue.size ? 'other' : null,
   });
   if (ghost) ghost.world.fx.length = 0;
