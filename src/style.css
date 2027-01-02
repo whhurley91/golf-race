@@ -89,6 +89,10 @@ h2 { margin: 0 0 8px; font-size: 30px; font-weight: 400; display: flex; justify-
 .words strong { display: block; font-size: 20px; font-weight: 400; line-height: 1.1; } .words span { font-size: 14px; opacity: .85; }
 .tracks { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tracks .buy { font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 12px; text-align: left; }
+.words small { display: block; font-size: 13px; margin-top: 2px; color: #a32556; } .words small::after { content: ' \25BE'; } .words[aria-expanded=true] small::after { content: ' \25B4'; }
+button.words { background: none; text-align: left; padding: 0; }
+.perks p { grid-column: 1 / -1; margin: 2px 0 -2px; font-size: 14px; }
+.tracks .perk { padding: 8px 12px; } .perk strong { display: block; font-size: 16px; font-weight: 400; } .perk[aria-pressed=true] { background: var(--plum); color: var(--cream); }
 .tracks em { font-style: normal; font-size: 17px; white-space: nowrap; }
 .carry { min-width: 92px; min-height: 44px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 2px var(--plum); font-size: 15px; }
 .carry[aria-pressed=true] { background: var(--plum); color: var(--cream); }

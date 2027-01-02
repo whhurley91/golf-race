@@ -56,6 +56,8 @@ export class Bot {
     this.plans = []; this.checks = 0; this.hitAt = -1;
   }
 
+  /** Blast isn't part of a shot, so a bot that likes it uses Speed for those. */
+  private get shotFavourite(): Power { return this.favourite === 'blast' ? 'speed' : this.favourite; }
   private rnd() { return (this.seed = (this.seed * 48271) % 2147483647) / 2147483647; }
   /** Random, usually small, between -1.5 and 1.5. */
   private bell() { return this.rnd() + this.rnd() + this.rnd() - 1.5; }
@@ -70,7 +72,7 @@ export class Bot {
     const p: Plan = { a: { k: 'shot', vx: Math.cos(angle) * v, vy: Math.sin(angle) * v }, value: 0 };
     if (extra < 0.15 && !w.cooling('rocket')) p.boostAt = 40 + Math.floor(this.rnd() * 200);
     else if (extra < 0.25 && !w.cooling('sticky')) p.use = 'sticky';
-    else if (extra < 0.45 && this.favourite !== 'blast' && !w.cooling(this.favourite)) p.use = this.favourite;
+    else if (extra < 0.45 && !w.cooling(this.shotFavourite)) p.use = this.shotFavourite;
     return this.rate(p);
   }
   private rate(p: Plan) {

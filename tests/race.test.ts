@@ -58,5 +58,5 @@ describe('racing bots', () => {
     expect(r.racers.every((q) => q.world.shots === 0)).toBe(true);
     expect(r.act({ k: 'shot', vx: 9, vy: 9 })).toBe(true);
   });
-  for (const level of levels) if (!level.pay) it(`finish ${level.name}, and harder bots are quicker`, () => checkBots(level, 5), 90000);
+  for (const level of levels) if (!level.pay) it(`finish ${level.name}, and harder bots are quicker`, () => checkBots(level, 9), 90000);
 });

@@ -110,6 +110,8 @@ export class Scene {
     if (e.k === 'stick') burst(12, ['#ffb52e', '#ffe08a'], 5);
     if (e.k === 'boost') { burst(24, ['#ff5a36', '#ffb52e', '#fff3d6'], 9, 0, 0); if (mine) this.shake = 0.5; }
     if (e.k === 'float') burst(14, ['#8fd3f0', '#fff'], 4, -6, 0);
+    if (e.k === 'speed') burst(18, ['#ffe14d', '#fff'], 9, 0, 0);
+    if (e.k === 'magnet') burst(12, ['#8fe0b0', '#fff'], 4, 0, 0);
     if (e.k === 'heavy') burst(12, ['#b9a5d6', '#6d5a8f'], 5);
     if (e.k === 'blast') { this.rings.push({ x: e.x, y: e.y, r: e.v, t: 0 }); burst(22, ['#ff9fbd', '#fff', '#e2376f'], 12, 0, 0); this.shake = Math.max(this.shake, mine ? 0.5 : 0.25); }
     if (e.k === 'warp') { burst(22, ['#c58bff', '#7ff0e0', '#fff'], 7, 0, 0); if (mine) this.trail = []; }
@@ -143,6 +145,7 @@ export class Scene {
     for (const [x, y, z] of level.trees) if (z && Math.abs(x - this.cx) < hw + 5) this.tree(x, y, z);
     for (const [x, y, a] of level.signs) this.sign(x, y, a);
     this.flag();
+    if (w.magnet && w.state === 'move') this.pull(w.reach);
     for (const q of level.water) this.water(q);
     this.all.forEach((_, i) => {
       const m = level.movers?.[i - level.solids.length];
@@ -164,7 +167,7 @@ export class Scene {
 
     for (const r of rivals) if (r.world.state !== 'done' && r.world.state !== 'splash') this.rival(r);
     if (w.state === 'move') { this.trail.push([w.x, w.y]); if (this.trail.length > 16) this.trail.shift(); } else this.trail.shift();
-    this.trail.forEach(([x, y], i) => { g.globalAlpha = (i / 16) * 0.4; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, (i / 16) * PHYS.r * 0.9, 0, 7); g.fill(); });
+    this.trail.forEach(([x, y], i) => { g.globalAlpha = (i / 16) * 0.4; g.fillStyle = w.fast ? '#ffe14d' : '#fff'; g.beginPath(); g.arc(x, y, (i / 16) * PHYS.r * 0.9, 0, 7); g.fill(); });
     g.globalAlpha = 1;
 
     if (w.ready && !this.wasReady && w.shots) this.pulse = 1; // a ring says the ball can be hit again
@@ -314,6 +317,13 @@ export class Scene {
     g.fillStyle = '#e2376f'; g.beginPath(); g.moveTo(x, y + 5);
     g.quadraticCurveTo(x + 1.3, y + 5.1 + Math.sin(t * 4) * 0.25, x + 2.7, y + 4.2 + Math.sin(t * 4 + 1) * 0.2);
     g.quadraticCurveTo(x + 1.3, y + 3.9 + Math.sin(t * 4) * 0.25, x, y + 3.4); g.fill();
+  }
+  /** Rings closing in on the hole while a Magnet is working. */
+  private pull(reach: number) {
+    const { g } = this, { x0, x1, y } = this.level.cup, t = this.calm.matches ? 0.3 : this.t * 0.9;
+    g.strokeStyle = '#8fe0b0'; g.lineWidth = 0.25;
+    for (let i = 0; i < 3; i++) { const u = 1 - ((t + i / 3) % 1); g.globalAlpha = 0.65 * (1 - u * 0.7); g.beginPath(); g.arc((x0 + x1) / 2, y, reach * u, 0, 7); g.stroke(); }
+    g.globalAlpha = 1;
   }
   /** The track a mover runs along. */
   private rail({ points, dx, dy }: Mover) {

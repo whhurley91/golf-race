@@ -39,6 +39,16 @@ for (const id of ['frost-1', 'canyon-1', 'ember-1', 'moon-1', 'gale-1', 'clockwo
   await page.click('#restart');
 }
 console.log(engine, { buttons, played });
+// Unlock Speed, upgrade it, buy a perk, and hit a fast shot
+await page.evaluate(() => localStorage.setItem('golf-race:wallet', '{"coins":400}'));
+await page.reload();
+await page.click('#store');
+for (const id of ['unlock-speed', 'open-speed', 'buy-speed-recharge', 'buy-speed-strength', 'perk-speed-2', 'close']) await page.click('#' + id);
+await page.click('#speed');
+await page.mouse.move(420, 190); await page.mouse.down(); await page.mouse.move(360, 250); await page.mouse.up();
+await page.waitForTimeout(250);
+const speed = (await page.getAttribute('#speed', 'class')).includes('cooling') && (await page.getAttribute('#speed', 'aria-pressed')) === 'true'; // recharging, and free on the next shot
+console.log(engine, { speed, coins: await page.evaluate(() => JSON.parse(localStorage.getItem('golf-race:wallet')).coins) });
 // A bot race has to start from a real tap, and take a shot after GO
 await page.reload();
 await page.click('#modes [data-id=easy]');
@@ -50,4 +60,4 @@ const raced = (await page.textContent('#shots')) === '1 shot';
 console.log(engine, { raced, ghost });
 console.log(engine, { errors });
 await browser.close();
-if (buttons !== 2 || played.length !== 8 || !raced || !ghost || !done || errors.length) process.exit(1);
+if (!speed || buttons !== 2 || played.length !== 8 || !raced || !ghost || !done || errors.length) process.exit(1);

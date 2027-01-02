@@ -3,7 +3,7 @@ import './style.css';
 import { clock, loadBest, preview, Replay, Run, saveBest, type Best } from './game/run';
 import { Race } from './game/race';
 import type { Skill } from './game/bot';
-import { buy, carry, kitOf, levelOf, loadWallet, MAX, price, racePrize, rechargeAt, saveWallet, soloPrize, unlock as unlockPower, UNLOCK, type Track, type Wallet } from './game/wallet';
+import { buy, carry, kitOf, levelOf, loadWallet, MAX, perk, perkWait, PERK_COST, price, racePrize, rechargeAt, saveWallet, soloPrize, unlock as unlockPower, UNLOCK, type Track, type Wallet } from './game/wallet';
 import { levels, progress } from './sim/level';
 import { HZ, POWERS, type Action, type Power } from './sim/world';
 import { DEAD, dragToShot, FULL } from './view/aim';
@@ -72,7 +72,8 @@ function arm(p: Power) {
   const w = me();
   if (finished) return;
   if (p === 'blast') { blast(); return; }
-  if (p === 'rocket' && w.state === 'move' && !w.cooling('rocket')) { act({ k: 'arm', p }); act({ k: 'boost' }); return; }
+  if (p === 'rocket' && w.state === 'move' && (w.second || !w.cooling('rocket'))) { if (!w.cooling('rocket')) act({ k: 'arm', p }); act({ k: 'boost' }); return; }
+  if (w.primed.includes(p) && !queue.has(p)) { note(`${INFO[p].name} is already on your next shot`); return; }
   if (queue.delete(p)) return;
   queue.add(p);
   note(w.cooling(p) ? `${INFO[p].name} queued: used once it recharges` : INFO[p].queued);
@@ -86,7 +87,9 @@ function blast() {
   else act({ k: 'blast' });
 }
 /** Queued power-ups that are charged, so the next shot will use them. */
-const usable = () => [...queue].filter((p) => !me().cooling(p));
+const usable = () => [...queue].filter((p) => !me().cooling(p) && !me().primed.includes(p));
+/** The only power-ups that work on a putt. */
+const PUTTS: readonly Power[] = ['speed', 'magnet'];
 
 canvas.addEventListener('pointerdown', (e) => {
   unlock();
@@ -103,13 +106,14 @@ canvas.addEventListener('pointerup', (e) => {
   const s = shotFrom(e.clientX, e.clientY); drag = null;
   if (!s) return;
   if (race && !race.going) { note('Wait for GO!', 900); return; }
-  if (!act(s.action) || s.action.k !== 'shot') return;
+  if (!act(s.action) || (s.action.k !== 'shot' && s.action.k !== 'putt')) return;
   for (const p of s.action.with ?? []) queue.delete(p);
 });
 canvas.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) drag = null; });
 function shotFrom(x: number, y: number) {
   const s = drag && dragToShot(x - drag.x0, y - drag.y0, me().onGreen, Math.min(FULL, Math.min(innerWidth, innerHeight) * 0.42)), use = usable();
   if (s && s.action.k === 'shot' && use.length) s.action = { ...s.action, with: use };
+  if (s && s.action.k === 'putt' && use.some((p) => PUTTS.includes(p))) s.action = { ...s.action, with: use.filter((p) => PUTTS.includes(p)) };
   return s;
 }
 
@@ -154,7 +158,7 @@ for (const [m, label] of MODES) {
   b.textContent = label; b.dataset.id = m; b.onclick = () => { unlock(); pick(m); };
   $('modes').append(b);
 }
-for (const b of document.querySelectorAll<HTMLElement>('.open-shop')) b.onclick = () => { unlock(); drawShop(); $('shop').hidden = false; $('close').focus({ preventScroll: true }); };
+for (const b of document.querySelectorAll<HTMLElement>('.open-shop')) b.onclick = () => { unlock(); opened ??= wallet.carried[0]; drawShop(); $('shop').hidden = false; $('close').focus({ preventScroll: true }); };
 // Before a run starts, set it up again so the upgrade counts straight away
 $('close').onclick = () => { $('shop').hidden = true; if (!finished) restart(); };
 $('next').onclick = () => { unlock(); choose(levels[(levels.indexOf(level) + 1) % levels.length].id); };
@@ -181,15 +185,20 @@ function change(w: Wallet | null, bought = true) {
   drawPowers(); // the buttons must always match what's carried
   for (const p of queue) if (!w.carried.includes(p)) queue.delete(p);
   if (bought) chime();
+  redrawShop();
+}
+function redrawShop() {
   const list = $('shop-list'), top = list.scrollTop, at = document.activeElement?.id;
   drawShop();
   list.scrollTop = top; if (at) document.getElementById(at)?.focus({ preventScroll: true });
 }
+/** The power-up whose upgrades are showing. */
+let opened: Power | null = null;
 function drawShop() {
   showCoins();
   const el = (tag: string, cls: string, text = '') => { const n = document.createElement(tag); n.className = cls; n.textContent = text; return n; };
   $('shop-list').replaceChildren(...POWERS.map((p) => {
-    const { name, what, strength } = INFO[p], li = el('li', ''), words = el('div', 'words'), owned = wallet.owned.includes(p);
+    const { name, what, strength, perks } = INFO[p], owned = wallet.owned.includes(p), li = el('li', ''), words = el(owned ? 'button' : 'div', 'words');
     const badge = el('span', 'badge'); badge.style.background = INFO[p].color; badge.append(icon(p));
     words.append(el('strong', '', name), el('span', '', what));
     li.append(badge, words);
@@ -210,7 +219,23 @@ function drawShop() {
       b.id = `buy-${p}-${t}`; b.disabled = cost === null || cost > wallet.coins; b.onclick = () => change(buy(wallet, p, t));
       tracks.append(b);
     }
-    li.append(use, tracks);
+    // Tap the power-up to see its upgrades, one at a time
+    const open = opened === p, done = levelOf(wallet, p, 'recharge') + levelOf(wallet, p, 'strength') - 2, on1 = wallet.using[p];
+    words.id = `open-${p}`; words.setAttribute('aria-expanded', String(open)); words.onclick = () => { opened = open ? null : p; redrawShop(); document.getElementById(`open-${p}`)?.parentElement?.scrollIntoView({ block: 'nearest' }); };
+    words.append(el('small', '', `${done}/8 upgrades${on1 ? `, ${perks[on1 - 1][0]}` : ''}`));
+    li.append(use);
+    if (!open) return li;
+    const wait = perkWait(wallet, p), choice = el('div', 'tracks perks');
+    choice.append(el('p', '', wait ? `Perks unlock after ${wait} more ${wait === 1 ? 'upgrade' : 'upgrades'}` : 'Perks: buy both and swap whenever you like'));
+    perks.forEach(([title, text], i) => {
+      const has = wallet.perks[p]?.includes(i + 1), using = on1 === i + 1, b = el('button', 'buy perk') as HTMLButtonElement, t = el('span', '');
+      t.append(el('strong', '', title), text);
+      b.append(t, el('em', has ? '' : 'coin', has ? (using ? 'In use' : 'Use') : String(PERK_COST)));
+      b.id = `perk-${p}-${i + 1}`; b.setAttribute('aria-pressed', String(using)); b.disabled = !has && (wait > 0 || wallet.coins < PERK_COST);
+      b.onclick = () => change(perk(wallet, p, i + 1), !has);
+      choice.append(b);
+    });
+    li.append(tracks, choice);
     return li;
   }));
 }
@@ -289,7 +314,7 @@ function hud(now: number) {
     const b = $<HTMLButtonElement>(p);
     const left = w.cooling(p);
     b.classList.toggle('cooling', left > 0); b.style.setProperty('--left', String(left / w.kit[p].recharge));
-    set(`${p}-s`, left ? String(Math.ceil(left / HZ)) : ''); b.classList.toggle('live', (p === 'rocket' || p === 'blast') && !left && w.state === 'move'); b.setAttribute('aria-pressed', String(queue.has(p)));
+    set(`${p}-s`, left ? String(Math.ceil(left / HZ)) : ''); b.classList.toggle('live', w.state === 'move' && ((p === 'rocket' && w.second) || ((p === 'rocket' || p === 'blast') && !left))); b.setAttribute('aria-pressed', String(queue.has(p) || w.primed.includes(p)));
   }
   const tip = now < noteUntil ? null
     : w.onGreen && w.state === 'rest' && !drag ? 'Putter: drag sideways, then let go'
@@ -327,7 +352,7 @@ function frame(now: number) {
   scene.draw(dt, me(), ghost?.world ?? null, race?.racers.slice(1) ?? [], {
     aim: s && !finished ? { pts: preview(me(), s.action), power: s.power, ready: me().ready } : null,
     look: s?.look ?? 0, clock: race ? race.tick : me().tick,
-    glow: queue.has('sticky') ? 'sticky' : queue.size ? 'other' : null,
+    glow: queue.has('sticky') || me().primed.includes('sticky') ? 'sticky' : queue.size || me().primed.length ? 'other' : null,
   });
   if (ghost) ghost.world.fx.length = 0;
   hud(now);

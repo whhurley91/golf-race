@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { orchard } from '../src/sim/level';
-import { BASIC, HZ, POWERS, type Kit } from '../src/sim/world';
+import { BASIC, HZ, POWERS, STARTER, type Kit } from '../src/sim/world';
 import { loadBest, preview, Replay, Run, saveBest } from '../src/game/run';
 import { Race } from '../src/game/race';
-import { buy, carry, COST, kitOf, loadWallet, MAX, price, racePrize, saveWallet, SLOTS, soloPrize, unlock, UNLOCK, type Wallet } from '../src/game/wallet';
+import { buy, carry, COST, kitOf, loadWallet, MAX, perk, PERK_COST, price, racePrize, saveWallet, SLOTS, soloPrize, unlock, UNLOCK, type Wallet } from '../src/game/wallet';
 
 const store = (init: Record<string, string> = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const fresh = loadWallet(undefined);
@@ -17,7 +17,7 @@ it('pays more for better places and harder bots', () => {
   expect(soloPrize(true)).toBeGreaterThan(soloPrize(false));
 });
 it('both upgrade tracks cost coins, improve the power-up, and stop at the top', () => {
-  expect(kitOf(fresh)).toEqual(BASIC);
+  expect(kitOf(fresh)).toEqual(STARTER);
   expect(buy({ ...fresh, coins: COST[0] - 1 }, 'rocket', 'recharge')).toBeNull();
   const all = COST.reduce((a, b) => a + b);
   let w: Wallet = { ...fresh, coins: all * 2 };
@@ -36,6 +36,20 @@ it('new power-ups are bought once, before any upgrades, and fill a free slot', (
   expect([w.owned.length, w.carried.length]).toEqual([4, SLOTS]);
   expect(carry(w, 'blast').carried).toEqual(['rocket', 'float', 'blast']);
   expect(carry(w, 'heavy')).toBe(w); // not owned
+});
+it('perks need upgrades first, then can be swapped for free', () => {
+  let w: Wallet = { ...fresh, coins: 1000 };
+  expect(perk(w, 'rocket', 1)).toBeNull();
+  w = buy(buy(w, 'rocket', 'recharge')!, 'rocket', 'strength')!;
+  const before = w.coins;
+  w = perk(perk(w, 'rocket', 1)!, 'rocket', 2)!;
+  expect([w.coins, kitOf(w).rocket.perk, kitOf(w).sticky.perk]).toEqual([before - 2 * PERK_COST, 2, undefined]);
+  w = perk(w, 'rocket', 1)!;
+  expect([w.coins, kitOf(w).rocket.perk]).toEqual([before - 2 * PERK_COST, 1]);
+  const s = store(); saveWallet(s, w); expect(loadWallet(s)).toEqual(w);
+  expect(kitOf(perk(w, 'rocket', 1)!).rocket.perk).toBeUndefined(); // off again
+  expect(perk({ ...w, coins: 0 }, 'sticky', 1)).toBeNull();
+  expect(loadWallet(store({ 'golf-race:wallet': '{"coins":5,"perks":{"rocket":[1,9,"x"],"blast":[1]},"using":{"rocket":2}}' }))).toMatchObject({ coins: 5, perks: { rocket: [1] }, using: { rocket: 0 } });
 });
 it('at least one power-up is always carried', () => {
   let w = fresh;
@@ -59,7 +73,7 @@ it('a best run from before the new power-ups still loads', () => {
 });
 it('only the person gets their upgrades in a race', () => {
   const r = new Race(orchard, 'easy', 1, quick);
-  expect(r.racers.map((q) => q.world.kit)).toEqual([quick, BASIC, BASIC, BASIC]);
+  expect(r.racers.map((q) => q.world.kit)).toEqual([quick, STARTER, STARTER, STARTER]);
 });
 it('a ghost keeps the power-ups it was played with', () => {
   const run = new Run(orchard, quick);

@@ -23,11 +23,11 @@ const SURFACE: Record<Material, { bounce: number; grip: number; roll: number }> 
   pad: { bounce: 0, grip: 0, roll: 0 },
 };
 
-export const POWERS = ['sticky', 'rocket', 'float', 'heavy', 'blast'] as const;
+export const POWERS = ['sticky', 'rocket', 'speed', 'float', 'magnet', 'heavy', 'blast'] as const;
 export type Power = (typeof POWERS)[number];
-/** Power-up numbers. Kept out of PHYS, which is part of the stamp on saved runs. Each list is by strength level, from 1. */
+/** Power-up numbers from before the tuning. Saved runs made with them still replay with them, so don't change these lists: change TUNED. */
 export const POWER = {
-  recharge: { ...PHYS.cooldown, float: 7 * HZ, heavy: 6 * HZ, blast: 9 * HZ } as Record<Power, number>,
+  recharge: { ...PHYS.cooldown, float: 7 * HZ, heavy: 6 * HZ, blast: 9 * HZ, speed: 7 * HZ, magnet: 8 * HZ } as Record<Power, number>,
   /** How much harder a sticky shot is hit. */
   sticky: [1, 1.04, 1.08, 1.12, 1.16],
   /** How much bigger the rocket boost is. */
@@ -38,23 +38,43 @@ export const POWER = {
   heavy: [3, 3.5, 4, 4.5, 5],
   /** Reach of the blast. */
   blast: [6, 7, 8, 9, 10],
+  /** How many times faster time passes for the ball. */
+  speed: [1.5, 1.6, 1.7, 1.8, 1.9],
+  /** How near the hole the pull begins. */
+  magnet: [6, 7, 8, 9, 10],
   heavyBounce: 0.35, heavyRoll: 1.6, blastPush: 17, blastLift: 9, blastLiftStep: 1,
+  magnetPull: 42, magnetDrag: 2.5,
 };
-/** What one player's power-ups can do: ticks to recharge, and strength level from 1. */
-export type Kit = Record<Power, { recharge: number; strength: number }>;
+/** What the power-ups do now: seconds to recharge, and an amount for each strength level. */
+export const TUNED: Record<Power, { recharge: number; amount: number[] }> = {
+  sticky: { recharge: 6, amount: [1, 1.03, 1.06, 1.09, 1.12] },
+  rocket: { recharge: 7, amount: [0.9, 0.96, 1.02, 1.08, 1.15] },
+  speed: { recharge: 5, amount: [2, 2.2, 2.4, 2.6, 2.8] },
+  float: { recharge: 6, amount: [0.66, 0.62, 0.58, 0.54, 0.5] },
+  magnet: { recharge: 7, amount: [10, 11.5, 13, 14.5, 16] },
+  heavy: { recharge: 5, amount: [3.5, 4, 4.5, 5, 6] },
+  blast: { recharge: 8, amount: [7, 8, 9, 10, 11] },
+};
+/** Numbers behind the perks. Runs save which perk was on, so changing one of these drops best runs made with it. */
+export const PERK = { spring: 1.15, tail: 1.1, second: 0.65, liftUp: 1.6, liftAlong: 0.7, shock: 5, shockPush: 0.7, bigPop: 1.5, daze: HZ, longArm: 1.4, softBounce: 0.15, softRun: 0.4 };
+/** What one player's power-ups can do: ticks to recharge, strength level from 1, what that level gives (missing in runs from before the tuning), and perk 1 or 2 if one is on. */
+export type Kit = Record<Power, { recharge: number; strength: number; amount?: number; perk?: number }>;
+/** As before the tuning. Runs saved without a kit were played with this. */
 export const BASIC: Kit = Object.fromEntries(POWERS.map((p) => [p, { recharge: POWER.recharge[p], strength: 1 }])) as Kit;
+/** What everyone starts with now. */
+export const STARTER: Kit = Object.fromEntries(POWERS.map((p) => [p, { recharge: TUNED[p].recharge * HZ, strength: 1, amount: TUNED[p].amount[0] }])) as Kit;
 export type Input =
   /** `with`: charged power-ups to use on this shot. */
   | { t: number; k: 'shot'; vx: number; vy: number; with?: Power[] }
   /** Shoves nearby balls away. */
   | { t: number; k: 'blast' }
   /** Rolls along the green. Positive v goes right. */
-  | { t: number; k: 'putt'; v: number }
+  | { t: number; k: 'putt'; v: number; with?: Power[] }
   | { t: number; k: 'arm'; p: Power }
   | { t: number; k: 'boost' };
 /** An input before it is stamped with its tick. */
 export type Action = Input extends infer I ? (I extends Input ? Omit<I, 't'> : never) : never;
-export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup' | 'knock' | 'float' | 'heavy' | 'blast' | 'warp'; x: number; y: number; v: number }
+export interface Fx { k: 'hit' | 'putt' | 'bounce' | 'sand' | 'pad' | 'splash' | 'stick' | 'boost' | 'cup' | 'knock' | 'float' | 'heavy' | 'blast' | 'warp' | 'speed' | 'magnet'; x: number; y: number; v: number }
 interface Edge { ax: number; ay: number; dx: number; dy: number; len2: number; mat: Material; x0: number; x1: number; y0: number; y1: number }
 /** A mover with where it is and how fast it's going right now. */
 interface Carrier { m: Mover; edges: Edge[]; ox: number; oy: number; vx: number; vy: number }
@@ -75,7 +95,7 @@ export class World {
   x: number; y: number; vx = 0; vy = 0;
   state: 'rest' | 'move' | 'splash' | 'done' = 'rest';
   armed: Power | null = null;
-  private usableAt: Record<Power, number> = { sticky: 0, rocket: 0, float: 0, heavy: 0, blast: 0 };
+  private usableAt: Record<Power, number> = { sticky: 0, rocket: 0, speed: 0, float: 0, magnet: 0, heavy: 0, blast: 0 };
   touching = false;
   fx: Fx[] = [];
   /** True when the ball is resting on top of the green, where the putter replaces the normal shot. */
@@ -90,7 +110,22 @@ export class World {
   heavy = false;
   /** Reach of a blast that `collide` has yet to act on. */
   private blast = 0;
-  private launched = 0;
+  private blastPush = 1;
+  /** How many times faster the ball lives, from a Speed shot until it stops; 0 when ordinary. */
+  fast = 0;
+  private spare = 0;
+  /** Pulled by the hole until the ball stops. */
+  magnet = false;
+  /** Power-ups the next shot gets for free, from a perk. */
+  primed: Power[] = [];
+  /** Springboard: the next shot is harder. */
+  private spring = false;
+  /** Double burst: the Rocket can fire once more before the ball stops. */
+  second = false;
+  /** Soft landing and Shockwave act once a shot. */
+  private landed = false;
+  /** Extra ticks to wait after stopping, from a Daze. */
+  private dazed = 0;
   /** Putts roll under normal gravity everywhere; on the moon they would skim over the hole. */
   private putting = false;
   /** Leaning on another ball, which counts as support when deciding whether it has stopped. */
@@ -139,10 +174,14 @@ export class World {
   cooling(p: Power) { const left = this.usableAt[p] - this.tick; return left > 0 ? left : 0; }
   private spend(p: Power) { this.armed = null; this.usableAt[p] = this.tick + this.kit[p].recharge; }
 
+  private amount(p: 'sticky' | 'rocket' | 'speed' | 'float' | 'magnet' | 'heavy' | 'blast') { const k = this.kit[p]; return k.amount ?? POWER[p][k.strength - 1]; }
+  private perk(p: Power, n: number) { return this.kit[p]?.perk === n; }
+
   /** A separate world with the ball resting in the same place, for trying shots out. `later`: ticks from now. */
   copy(later = 0): World {
     const w = new World(this.level, this.level.tee, this.kit);
     w.x = this.x; w.y = this.y; w.onGreen = this.onGreen; w.ground = this.ground;
+    w.primed = [...this.primed]; w.spring = this.spring;
     w.clock0 = this.clock + later;
     w.ride = this.ride && w.carriers[this.carriers.indexOf(this.ride)]; w.seat = this.seat;
     w.slide();
@@ -157,53 +196,74 @@ export class World {
       return true;
     }
     if (a.k === 'boost') {
-      if (this.state !== 'move' || this.armed !== 'rocket') return false;
-      this.boost();
+      if (this.state !== 'move' || (this.armed !== 'rocket' && !this.second)) return false;
+      this.boost(this.armed === 'rocket');
       return true;
     }
     if (a.k === 'blast') {
       if ((this.state !== 'move' && this.state !== 'rest') || this.cooling('blast') > 0) return false;
       const lv = this.kit.blast.strength;
-      this.blast = POWER.blast[lv - 1];
+      this.blast = this.amount('blast'); this.blastPush = 1;
       this.usableAt.blast = this.tick + this.kit.blast.recharge;
-      if (this.state === 'move') { this.vy = (this.vy > 0 ? this.vy : 0) + POWER.blastLift + POWER.blastLiftStep * (lv - 1); this.still = 0; }
+      if (this.state === 'move') { this.vy = (this.vy > 0 ? this.vy : 0) + (POWER.blastLift + POWER.blastLiftStep * (lv - 1)) * (this.perk('blast', 1) ? PERK.bigPop : 1); this.still = 0; }
       this.emit('blast', this.blast);
       return true;
     }
-    if (a.k === 'putt') return this.putt(a.v);
+    if (a.k === 'putt') return this.putt(a.v, a.with);
     if (!this.ready || this.onGreen || !Number.isFinite(a.vx) || !Number.isFinite(a.vy)) return false;
     let vx = quant(a.vx), vy = quant(a.vy);
     const v = Math.sqrt(vx * vx + vy * vy);
     if (v < 1) return false;
     if (v > PHYS.maxShot) { vx *= PHYS.maxShot / v; vy *= PHYS.maxShot / v; }
     // Sticky can also be armed beforehand, as it is in older saved runs
-    const uses = (p: Power) => (p === 'sticky' && this.armed === p) || (!!a.with?.includes(p) && !this.cooling(p));
-    const [sticky, rocket, float, heavy] = [uses('sticky'), uses('rocket'), uses('float'), uses('heavy')];
-    if (sticky) { const m = POWER.sticky[this.kit.sticky.strength - 1]; vx *= m; vy *= m; }
+    const free = this.primed, asked = (p: Power) => (p === 'sticky' && this.armed === p) || (!!a.with?.includes(p) && !this.cooling(p)), uses = (p: Power) => free.includes(p) || asked(p);
+    const [sticky, rocket, float, heavy] = [uses('sticky'), asked('rocket'), asked('float'), uses('heavy')];
+    if (sticky) { const m = this.amount('sticky'); vx *= m; vy *= m; }
+    if (this.spring) { vx *= PERK.spring; vy *= PERK.spring; this.spring = false; }
+    if (float && this.perk('float', 1)) { vx *= PERK.tail; vy *= PERK.tail; }
     this.launch(vx, vy);
     this.emit('hit', v);
-    if (sticky) { this.sticky = true; this.spend('sticky'); }
+    this.primed = [];
+    if (sticky) { this.sticky = true; this.pay('sticky', free); }
     if (float) { this.floating = true; this.spend('float'); this.emit('float', 1); }
-    if (heavy) { this.heavy = true; this.spend('heavy'); this.emit('heavy', 1); }
+    if (heavy) { this.heavy = true; this.pay('heavy', free); this.emit('heavy', 1); }
+    this.rollers(a.with, free);
     if (rocket) this.boost();
     return true;
   }
 
-  private boost() {
-    const m = POWER.rocket[this.kit.rocket.strength - 1];
-    this.vx += (this.vx < 0 ? -PHYS.boostVx : PHYS.boostVx) * m;
-    this.vy = (this.vy > 0 ? this.vy : 0) + PHYS.boostVy * m;
-    this.spend('rocket'); this.still = 0;
+  /** Charges for a power-up, unless a perk made it free. Perk 2 of these makes the next shot free. */
+  private pay(p: Power, free: readonly Power[]) {
+    if (free.includes(p)) return;
+    this.spend(p);
+    if (this.perk(p, 2)) this.primed.push(p);
+  }
+  /** Speed and Magnet, which work on putts as well. */
+  private rollers(asked: readonly Power[] | undefined, free: readonly Power[]) {
+    const uses = (p: Power) => free.includes(p) || (!!asked?.includes(p) && !this.cooling(p));
+    if (uses('speed')) { this.fast = this.amount('speed'); this.pay('speed', free); this.emit('speed', 1); }
+    if (uses('magnet')) { this.magnet = true; this.spend('magnet'); this.emit('magnet', 1); }
+  }
+  /** `full`: a charged one, not the second burst. */
+  private boost(full = true) {
+    const m = this.amount('rocket') * (full ? 1 : PERK.second), up = this.perk('rocket', 2);
+    this.vx += (this.vx < 0 ? -PHYS.boostVx : PHYS.boostVx) * m * (up ? PERK.liftAlong : 1);
+    this.vy = (this.vy > 0 ? this.vy : 0) + PHYS.boostVy * m * (up ? PERK.liftUp : 1);
+    if (full) this.spend('rocket');
+    this.second = full && this.perk('rocket', 1); this.still = 0;
     this.emit('boost', 1);
   }
 
-  private putt(speed: number): boolean {
+  private putt(speed: number, asked?: Power[]): boolean {
     if (!this.ready || !this.onGreen || !this.ground || !Number.isFinite(speed)) return false;
     let v = quant(speed);
     if (v < 0.5 && v > -0.5) return false;
     v = v > PHYS.maxPutt ? PHYS.maxPutt : v < -PHYS.maxPutt ? -PHYS.maxPutt : v;
     this.launch(this.ground.ny * v, -this.ground.nx * v);
     this.putting = true;
+    // Sticky and Heavy wait for a proper shot
+    const free = this.primed; this.primed = free.filter((p) => p !== 'speed');
+    this.rollers(asked, free);
     this.emit('putt', v < 0 ? -v : v);
     return true;
   }
@@ -217,7 +277,7 @@ export class World {
     const on = this.ride;
     this.leave();
     this.vx = on ? vx + on.vx : vx; this.vy = on ? vy + on.vy : vy; this.state = 'move'; this.still = 0; this.shots++;
-    this.floating = this.heavy = this.putting = false; this.launched = this.tick;
+    this.floating = this.heavy = this.putting = this.magnet = this.second = this.landed = false; this.fast = this.spare = 0;
   }
 
   step(): void {
@@ -232,7 +292,14 @@ export class World {
       }
       return;
     }
-    this.vy -= PHYS.gravity * (this.putting ? 1 : this.level.gravity ?? 1) * (this.floating ? POWER.float[this.kit.float.strength - 1] : 1) * DT;
+    // A fast ball takes the same path in more steps per tick
+    this.spare += this.fast || 1;
+    for (; this.spare >= 1 && this.state === 'move'; this.spare--) this.move();
+  }
+
+  private move(): void {
+    this.vy -= PHYS.gravity * (this.putting ? 1 : this.level.gravity ?? 1) * (this.floating ? this.amount('float') : 1) * DT;
+    if (this.magnet) this.pull();
     if (this.level.wind && !this.putting && this.loose < GUST) for (const g of this.level.wind) {
       if (this.x > g.x0 && this.x < g.x1 && this.y > g.y0 && this.y < g.y1) { this.vx += (g.ax / this.mass) * DT; this.vy += (g.ay / this.mass) * DT; }
     }
@@ -256,16 +323,28 @@ export class World {
     }
     const out = this.y < bounds.y0 || this.x < bounds.x0 - 1 || this.x > bounds.x1 + 1; // over the side walls counts too
     if (out || water.some((w) => this.x > w.x0 && this.x < w.x1 && this.y < w.y && (w.floor === undefined || this.y > w.floor))) {
-      this.emit('splash', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.sticky = this.floating = this.heavy = false; return;
+      this.emit('splash', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.calm(); return;
     }
     // Bouncing for ever, say between a pad and a ledge: give the ball back
-    if (++this.loose > LOST) { this.emit('warp', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.sticky = this.floating = this.heavy = false; return; }
+    if (++this.loose > LOST) { this.emit('warp', 1); this.state = 'splash'; this.wait = PHYS.splashTicks; this.calm(); return; }
     const sx = this.vx - this.surf[0], sy = this.vy - this.surf[1], s2 = sx * sx + sy * sy;
     this.still = (this.touching || this.propped) && s2 < PHYS.restSpeed * PHYS.restSpeed ? this.still + 1 : 0;
     if (this.still >= PHYS.restTicks) this.settle();
   }
 
-  get mass() { return this.heavy ? POWER.heavy[this.kit.heavy.strength - 1] : 1; }
+  /** Lost: every power-up on the ball ends. */
+  private calm() { this.sticky = this.floating = this.heavy = this.magnet = this.second = false; this.fast = 0; }
+  /** How far from the hole a Magnet works. */
+  get reach() { return this.amount('magnet') * (this.perk('magnet', 2) ? PERK.longArm : 1); }
+  private pull() {
+    const { cup } = this.level, dx = (cup.x0 + cup.x1) / 2 - this.x, dy = cup.y - 0.6 - this.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d >= this.reach || d === 0) return;
+    // The drag stops it swinging past
+    const k = 1 - POWER.magnetDrag * DT;
+    this.vx = this.vx * k + (dx / d) * POWER.magnetPull * DT; this.vy = this.vy * k + (dy / d) * POWER.magnetPull * DT;
+  }
+
+  get mass() { return this.heavy ? this.amount('heavy') : 1; }
 
   /** Knocked by another ball: moving again, without a shot being counted. */
   private wake() {
@@ -284,8 +363,9 @@ export class World {
         if (d >= b.blast) continue;
         o.wake();
         // Strongest up close; always a little upwards, so balls on the ground really move
-        const push = (POWER.blastPush * (1 - (d / b.blast) * 0.6)) / o.mass;
+        const push = (POWER.blastPush * b.blastPush * (1 - (d / b.blast) * 0.6)) / o.mass;
         o.vx += (d > 0 ? dx / d : 1) * push; o.vy += ((d > 0 ? dy / d : 0) * 0.5 + 0.5) * push; o.still = 0;
+        if (b.blastPush === 1 && b.perk('blast', 2)) o.dazed = PERK.daze;
         o.fx.push({ k: 'knock', x: o.x, y: o.y, v: push });
       }
       b.blast = 0;
@@ -328,7 +408,9 @@ export class World {
     this.state = 'rest'; this.vx = this.vy = 0; this.sticky = false;
     this.ride = this.touching ? this.ground?.on ?? null : this.propRide;
     if (this.ride) this.seat = [this.x - this.ride.ox, this.y - this.ride.oy];
-    this.readyAt = this.tick + PHYS.readyTicks;
+    this.readyAt = this.tick + (this.fast && this.perk('speed', 1) ? 0 : PHYS.readyTicks) + this.dazed;
+    if (this.magnet && this.perk('magnet', 1)) this.usableAt.magnet = this.tick + Math.round(this.cooling('magnet') / 3);
+    this.fast = this.dazed = 0; this.magnet = this.second = false;
     this.onGreen = this.ground?.mat === 'green' && this.ground.ny > 0.7;
   }
   private emit(k: Fx['k'], v: number) { this.fx.push({ k, x: this.x, y: this.y, v }); }
@@ -356,9 +438,13 @@ export class World {
       this.x += nx * (PHYS.r - d); this.y += ny * (PHYS.r - d);
       const first = !this.touching;
       this.touching = true;
-      if (this.floating && this.tick - this.launched > 12) this.floating = false;
+      let soft = false;
+      if (this.floating && this.loose > 11) {
+        soft = this.perk('float', 2);
+        this.floating = false;
+      }
       this.ground = { mat: hit.mat, nx, ny, on: under };
-      if (this.sticky) { this.emit('stick', 1); this.settle(); return; }
+      if (this.sticky) { this.emit('stick', 1); this.spring = this.perk('sticky', 1); this.settle(); return; }
       // Everything below is relative to the surface, which may itself be moving
       const [gx, gy] = this.surf = under ? [(under as Carrier).vx, (under as Carrier).vy] : [0, 0];
       const rx = this.vx - gx, ry = this.vy - gy, vn = rx * nx + ry * ny;
@@ -368,12 +454,17 @@ export class World {
       }
       const s = SURFACE[hit.mat];
       const hard = vn < -1.5;
+      if (hard && !this.landed && this.loose > 11) {
+        this.landed = true;
+        if (this.heavy && this.perk('heavy', 1)) { this.blast = PERK.shock; this.blastPush = PERK.shockPush; this.emit('blast', this.blast); }
+      }
       let tx = rx - vn * nx, ty = ry - vn * ny;
       const vt = Math.sqrt(tx * tx + ty * ty);
       let keep = hard ? 1 - s.grip : 1;
       if (first && vt > 0) { const k = vt * keep - s.roll * (this.heavy ? POWER.heavyRoll : 1) * DT; keep = k > 0 ? k / vt : 0; }
+      if (soft) keep *= PERK.softRun;
       tx *= keep; ty *= keep;
-      const out = hard ? -vn * s.bounce * (this.heavy ? POWER.heavyBounce : 1) : 0;
+      const out = hard ? -vn * s.bounce * (this.heavy ? POWER.heavyBounce : 1) * (soft ? PERK.softBounce : 1) : 0;
       this.vx = tx + nx * out + gx; this.vy = ty + ny * out + gy;
       if (hard) this.emit(hit.mat === 'sand' ? 'sand' : 'bounce', -vn);
     }
